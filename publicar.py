@@ -1,0 +1,205 @@
+# -*- coding: utf-8 -*-
+"""Publica en Facebook e Instagram el short que toca, con la API oficial de Meta.
+
+  python publicar.py              simulación: dice qué publicaría, no publica
+  python publicar.py --publicar   publica de verdad
+  python publicar.py --probar     solo comprueba el token y las cuentas
+
+Lee cola.json; anota en publicados.json y errores.json. Máximo un short por red en cada ejecución.
+Tras MAX_INTENTOS fallos, ese short se salta en esa red para no detener la fila.
+Variables de entorno: META_TOKEN (secreto), FB_PAGE_ID, IG_USER_ID.
+"""
+import datetime as dt
+import json
+import os
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+COLA = os.path.join(AQUI, 'cola.json')
+HECHOS = os.path.join(AQUI, 'publicados.json')
+ERRORES = os.path.join(AQUI, 'errores.json')
+API = 'https://graph.facebook.com/v27.0/'
+MX = dt.timezone(dt.timedelta(hours=-6))  # León, sin horario de verano
+MAX_INTENTOS = 3
+ESPERA = 15  # segundos entre consultas de estado
+
+
+class ErrorMeta(Exception):
+    pass
+
+
+def leer(path, defecto):
+    if not os.path.exists(path):
+        return defecto
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def guardar(path, datos):
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(datos, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def pedir(url, token, datos=None, cabeceras=None, cuerpo=None, timeout=300):
+    """El token va siempre en la cabecera, nunca en la URL, para que no salga en los registros."""
+    h = {'Authorization': 'OAuth ' + token, **(cabeceras or {})}
+    if datos is not None:
+        cuerpo = urllib.parse.urlencode(datos).encode()
+    req = urllib.request.Request(url, data=cuerpo, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise ErrorMeta(f'HTTP {e.code}: {e.read().decode("utf-8", "replace")[:500]}') from None
+
+
+def graph(ruta, token, datos=None, **consulta):
+    q = '?' + urllib.parse.urlencode(consulta) if consulta else ''
+    return pedir(API + ruta + q, token, datos)
+
+
+def subir(url, token, archivo):
+    with open(archivo, 'rb') as f:
+        video = f.read()
+    r = pedir(url, token, cuerpo=video, cabeceras={
+        'offset': '0', 'file_size': str(len(video)), 'Content-Type': 'application/octet-stream'})
+    if not r.get('success'):
+        raise ErrorMeta(f'La subida no se completó: {r}')
+
+
+def ya_salio(ruta, campo, cuando, token, texto):
+    """Busca el mismo texto en lo publicado en los últimos 3 días, por si se publicó y no se anotó."""
+    limite = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=3)
+    for p in graph(ruta, token, fields=f'id,{campo},{cuando}', limit=15).get('data', []):
+        fecha = dt.datetime.strptime(p[cuando], '%Y-%m-%dT%H:%M:%S%z')
+        if fecha > limite and (p.get(campo) or '').strip() == texto.strip():
+            return p['id']
+    return None
+
+
+def facebook(item, archivo, token, pagina):
+    previo = ya_salio(f'{pagina}/video_reels', 'description', 'updated_time', token, item['text'])
+    if previo:
+        return previo
+    if item.get('segundos', 0) > 90:  # la API de Reels solo acepta hasta 90 s: va como video de la página
+        previo = ya_salio(f'{pagina}/videos', 'description', 'created_time', token, item['text'])
+        return previo or graph(f'{pagina}/videos', token, {
+            'file_url': item['url'], 'description': item['text'], 'title': item['title']})['id']
+    ini = graph(f'{pagina}/video_reels', token, {'upload_phase': 'start'})
+    subir(ini['upload_url'], token, archivo)
+    datos = {'upload_phase': 'finish', 'video_id': ini['video_id'], 'video_state': 'PUBLISHED',
+             'description': item['text'], 'title': item['title']}
+    if item.get('ia'):
+        datos['is_ai_generated'] = 'true'
+    graph(f'{pagina}/video_reels', token, datos)
+    # Desde aquí Meta ya aceptó publicarlo: solo un error explícito cuenta como fallo.
+    for _ in range(20):
+        time.sleep(ESPERA)
+        try:
+            est = graph(ini['video_id'], token, fields='status').get('status', {})
+        except (ErrorMeta, OSError):
+            continue
+        if est.get('video_status') in ('error', 'expired', 'upload_failed'):
+            raise ErrorMeta(f'Facebook no pudo procesarlo: {est}')
+        if est.get('publishing_phase', {}).get('publish_status') == 'published':
+            break
+    return ini['video_id']
+
+
+def instagram(item, archivo, token, cuenta):
+    previo = ya_salio(f'{cuenta}/media', 'caption', 'timestamp', token, item['text'])
+    if previo:
+        return previo
+    datos = {'media_type': 'REELS', 'upload_type': 'resumable', 'caption': item['text']}
+    if item.get('ia'):
+        datos['is_ai_generated'] = 'true'
+    cont = graph(f'{cuenta}/media', token, datos)
+    subir(cont['uri'], token, archivo)
+    for _ in range(40):
+        time.sleep(ESPERA)
+        est = graph(cont['id'], token, fields='status_code,status')
+        if est['status_code'] == 'FINISHED':
+            return graph(f'{cuenta}/media_publish', token, {'creation_id': cont['id']})['id']
+        if est['status_code'] in ('ERROR', 'EXPIRED'):
+            raise ErrorMeta(f'Instagram no pudo procesarlo: {est}')
+    raise ErrorMeta('Instagram tardó más de 10 minutos en procesar el video.')
+
+
+REDES = {'facebook': facebook, 'instagram': instagram}
+
+
+def para_red(item, red):
+    """El elemento con el texto propio de esa red, si lo tiene."""
+    return {**item, 'text': item.get('textos', {}).get(red, item['text'])}
+
+
+def pendiente(cola, hechos, errores, red, ahora):
+    """El short más antiguo cuya hora ya llegó y que aún toca publicar en esa red."""
+    for e in sorted(cola, key=lambda e: e['date']):
+        fecha = dt.datetime.fromisoformat(e['date']).replace(tzinfo=MX)
+        if (fecha <= ahora and red in e.get('redes', REDES) and red not in hechos.get(e['file'], {})
+                and errores.get(e['file'], {}).get(red, {}).get('intentos', 0) < MAX_INTENTOS):
+            return para_red(e, red)
+    return None
+
+
+def main():
+    sys.stdout.reconfigure(encoding='utf-8')
+    args = sys.argv[1:]
+    if set(args) - {'--publicar', '--probar'}:
+        print(__doc__)
+        return 2
+    ahora = dt.datetime.now(MX)
+    cola, hechos, errores = leer(COLA, []), leer(HECHOS, {}), leer(ERRORES, {})
+    turnos = {red: pendiente(cola, hechos, errores, red, ahora) for red in REDES}
+    for red, e in turnos.items():
+        print(f'{red}: ' + (f"toca {e['date']} {e['title'][:60]}" if e else 'nada pendiente'))
+    if not args:
+        print('Simulación: no se publicó nada.')
+        return 0
+
+    token = os.environ['META_TOKEN'].strip()
+    cuentas = {'facebook': os.environ['FB_PAGE_ID'].strip(), 'instagram': os.environ['IG_USER_ID'].strip()}
+    pag = graph(cuentas['facebook'], token, fields='name,access_token')
+    token = pag.get('access_token') or token  # token de la página, derivado del de usuario
+    if '--probar' in args:
+        ig = graph(cuentas['instagram'], token, fields='username')
+        print(f"Token correcto. Página: {pag['name']} | Instagram: {ig['username']}")
+        return 0
+
+    fallos = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for red, e in turnos.items():
+            if not e:
+                continue
+            archivo = os.path.join(tmp, e['file'])
+            try:
+                if not os.path.exists(archivo):
+                    urllib.request.urlretrieve(e['url'], archivo)
+                pid = REDES[red](e, archivo, token, cuentas[red])
+            except (ErrorMeta, OSError, KeyError) as err:
+                n = errores.setdefault(e['file'], {}).get(red, {}).get('intentos', 0) + 1
+                errores[e['file']][red] = {'intentos': n, 'error': str(err)[:500],
+                                           'fecha': dt.datetime.now(MX).isoformat(timespec='seconds')}
+                guardar(ERRORES, errores)
+                fallos += 1  # una red que falla no detiene a la otra; se reintenta en la próxima ejecución
+                print(f'{red}: ERROR {err}')
+                continue
+            hechos.setdefault(e['file'], {})[red] = {
+                'id': pid, 'fecha': dt.datetime.now(MX).isoformat(timespec='seconds')}
+            guardar(HECHOS, hechos)
+            print(f'{red}: publicado ({pid})')
+    return 1 if fallos else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

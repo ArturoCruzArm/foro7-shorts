@@ -1,0 +1,50 @@
+name: Publicar short del día
+
+# Mientras la variable ACTIVO no valga "si", las ejecuciones programadas solo simulan.
+on:
+  schedule:
+    - cron: '7 18 * * *' # 12:07 en León
+    - cron: '7 2 * * *' # 20:07 en León
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: Qué hacer
+        type: choice
+        options: [simular, probar, publicar]
+        default: simular
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publicar
+        env:
+          META_TOKEN: ${{ secrets.META_TOKEN }}
+          FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
+          IG_USER_ID: ${{ vars.IG_USER_ID }}
+          MODO: ${{ inputs.modo || (vars.ACTIVO == 'si' && 'publicar' || 'simular') }}
+        run: |
+          case "$MODO" in
+            publicar) python3 publicar.py --publicar ;;
+            probar) python3 publicar.py --probar ;;
+            *) python3 publicar.py ;;
+          esac
+      - name: Guardar avance
+        if: always()
+        run: |
+          for f in publicados.json errores.json; do [ -f $f ] && git add $f; done
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Avance de publicaciones"
+          git pull --rebase
+          git push

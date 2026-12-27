@@ -1,0 +1,71 @@
+"""Pruebas sin red: Meta simulada y archivos en una carpeta temporal.  python pruebas.py"""
+import sys,os,json,tempfile,shutil,subprocess,datetime as dt
+AQUI=os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0,AQUI)
+sys.stdout.reconfigure(encoding="utf-8")
+sys.dont_write_bytecode=True
+import publicar as p
+T=tempfile.mkdtemp(); p.HECHOS=T+'/h.json'; p.COLA=T+'/c.json'; p.ERRORES=T+'/e.json'; p.ESPERA=0
+os.environ.update(META_TOKEN='SECRETO',FB_PAGE_ID='PG',IG_USER_ID='IG')
+p.urllib.request.urlretrieve=lambda u,a: open(a,'wb').write(b'video')
+def item(n,h,**k): return dict(file=n+'.mp4',url='https://x/'+n,date=(dt.datetime.now(p.MX)+dt.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%S'),title=n,text='texto '+n,**k)
+calls=[]; falla=set(); previos=[]
+def pedir(url,token,datos=None,cabeceras=None,cuerpo=None,timeout=0):
+    assert 'SECRETO' not in url and 'PTOK' not in url
+    calls.append((url.replace(p.API,''),datos))
+    if any(f in url for f in falla): raise p.ErrorMeta('simulado')
+    if 'access_token' in url: return {'name':'Foro 7','access_token':'PTOK'}
+    if cuerpo: return {'success':True}
+    if datos is None and ('/media?' in url or '/video_reels?' in url or '/videos?' in url): return {'data':previos}
+    if datos and datos.get('upload_phase')=='start': return {'video_id':'V1','upload_url':'https://rupload/V1'}
+    if url.endswith('/media'): return {'id':'C1','uri':'https://rupload/C1'}
+    if 'status_code' in url: return {'status_code':'FINISHED'}
+    if 'fields=status' in url: return {'status':{'video_status':'ready','publishing_phase':{'publish_status':'published'}}}
+    return {'id':'ID1','success':True}
+p.pedir=pedir
+def run(*a): calls.clear(); sys.argv=['x',*a]; return p.main()
+H=lambda: p.leer(p.HECHOS,{})
+p.guardar(p.COLA,[item('b',-1),item('a',-30,ia=True),item('largo',-0.5,segundos=120),item('futuro',5)])
+assert run()==0 and not calls and not H(); print('OK simulacion no llama a Meta')
+falla.add('IG/media'); assert run('--publicar')==1; assert set(H()['a.mp4'])=={'facebook'}; print('OK fallo de IG no frena FB')
+falla.clear(); assert run('--publicar')==0; h=H(); assert 'instagram' in h['a.mp4'] and 'facebook' in h['b.mp4']; print('OK reintenta IG y FB avanza')
+assert run('--publicar')==0; assert any(c[0]=='PG/videos' and c[1] for c in calls) and 'facebook' in H()['largo.mp4']; print('OK >90s va como video')
+run('--publicar'); run('--publicar'); n=len(calls); assert 'futuro.mp4' not in H(); assert len(calls)==1; print('OK no adelanta ni repite')
+os.remove(p.HECHOS); p.guardar(p.COLA,[item('a',-1,ia=True)])
+run('--publicar'); assert sum(1 for c in calls if c[1] and c[1].get('is_ai_generated')=='true')==2; print('OK etiqueta IA')
+os.remove(p.HECHOS); t=dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S+0000')
+previos.append({'id':'YA','description':'texto a','caption':'texto a','timestamp':t,'updated_time':t})
+run('--publicar'); assert not any(c[1] for c in calls) and H()['a.mp4']['facebook']['id']=='YA'; print('OK no duplica si ya salio')
+
+# un short que falla 3 veces deja pasar al siguiente
+os.remove(p.HECHOS); previos.clear(); p.guardar(p.ERRORES,{})
+p.guardar(p.COLA,[item('malo',-3,redes=['instagram']),item('bueno',-1,textos={'instagram':'solo IG'})]); falla.add('IG/media')
+for _ in range(3): assert run('--publicar')==1
+falla.clear(); assert run('--publicar')==0
+assert any((c[1] or {}).get('caption')=='solo IG' for c in calls); h=H()
+assert 'malo.mp4' not in h and set(h['bueno.mp4'])=={'facebook','instagram'}; print('OK salta tras 3 fallos, redes y texto por red')
+assert 'SECRETO' not in open(p.ERRORES,encoding='utf-8').read()
+
+# herramienta: línea de texto y MCP, sobre una copia
+C=T+'/copia'; os.mkdir(C)
+for f in ('publicar.py','redes.py'): shutil.copy(os.path.join(AQUI,f),C)
+cola=[item('p1',-2),item('p2',30)]; p.guardar(C+'/cola.json',cola)
+def cli(*a):
+    r=subprocess.run([sys.executable,C+'/redes.py',*a],capture_output=True,text=True,encoding='utf-8',cwd=T); return r.returncode,r.stdout
+c,o=cli('estado'); e=json.loads(o); assert c==0 and e['pendientes']==2 and e['atrasados']==1 and not e['conectado_a_github']
+assert cli('sincronizar')[0]==1 and cli('ejecutar','--modo','publicar')[0]==1; print('OK estado; sin GitHub no sube ni publica')
+c,o=cli('agregar','--url','https://x/n.mp4','--titulo','Ñandú 💍','--texto','hola'); n=json.loads(o); assert c==0 and n['date']>cola[1]['date']
+assert dt.datetime.fromisoformat(n['date']).hour==(12 if dt.datetime.fromisoformat(n['date']).weekday()>=5 else 20)
+for mal in (['--url','https://x/n.mp4','--titulo','a','--texto','b'],['--url','https://x/z.mp4','--titulo','a','--texto','b'*2201],
+  ['--url','https://x/z.mp4','--titulo','a','--texto','b','--redes','tiktok'],['--url','https://x/z.mp4','--titulo','a','--texto','b','--fecha','mañana'],
+  ['--url','https://x/z.mp4']): assert cli('agregar',*mal)[0]==1,mal
+print('OK agrega en el día libre y rechaza lo inválido')
+msgs=[{'id':1,'method':'initialize','params':{'protocolVersion':'2025-06-18'}},{'method':'notifications/initialized'},{'id':2,'method':'tools/list'},
+ {'id':3,'method':'tools/call','params':{'name':'editar','arguments':{'archivo':'n.mp4','texto':'nuevo ñ'}}},
+ {'id':4,'method':'tools/call','params':{'name':'quitar','arguments':{'archivo':'n.mp4'}}},
+ {'id':5,'method':'tools/call','params':{'name':'editar','arguments':{'archivo':'nada.mp4','texto':'x'}}},{'id':6,'method':'otro'}]
+r=subprocess.run([sys.executable,C+'/redes.py','mcp'],input='\n'.join(json.dumps({'jsonrpc':'2.0',**m}) for m in msgs),capture_output=True,text=True,encoding='utf-8')
+R={x['id']:x for x in map(json.loads,r.stdout.splitlines())}; assert len(R)==6,r.stderr
+assert len(R[2]['result']['tools'])==8 and 'nuevo ñ' in R[3]['result']['content'][0]['text'] and not R[4]['result']['isError'] and R[5]['result']['isError'] and 'error' in R[6]
+assert len(p.leer(C+'/cola.json',[]))==2 and p.leer(C+'/retirados.json',[])[0]['file']=='n.mp4'; print('OK MCP: lista, edita, retira y avisa errores')
+shutil.rmtree(T); print('TODO BIEN')
