@@ -3,11 +3,8 @@ name: Publicar short del día
 # Mientras la variable ACTIVO no valga "si", las ejecuciones programadas solo simulan.
 on:
   schedule:
-    - cron: '7 18 * * *' # 12:07 en León
-    - cron: '7 2 * * *' # 20:07 en León
-    # GitHub a veces atrasa u omite un turno: segundo intento; si ya salió, no hace nada
-    - cron: '37 18 * * *'
-    - cron: '37 2 * * *'
+    # Cada media hora: GitHub atrasa u omite turnos. Solo publica si ya llegó la hora del short; si no, no hace nada
+    - cron: '7,37 * * * *'
   workflow_dispatch:
     inputs:
       modo:
