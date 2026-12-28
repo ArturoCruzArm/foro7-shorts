@@ -144,7 +144,7 @@ def campanas(_token, _pagina, _cuenta, usuario):
                 'campanas': (f'{i}/campaigns', {'fields': 'id,name,objective,effective_status,created_time,start_time,stop_time,'
                              f'daily_budget,lifetime_budget,insights.date_preset(maximum){{{metricas}}}'}),
                 'conjuntos': (f'{i}/adsets', {'fields': 'id,name,campaign_id,effective_status,optimization_goal,destination_type,'
-                              'daily_budget,lifetime_budget,start_time,end_time,targeting,issues_info'}),
+                              'daily_budget,lifetime_budget,start_time,end_time,targeting,promoted_object,issues_info'}),
                 'anuncios': (f'{i}/ads', {'fields': 'id,name,campaign_id,effective_status,issues_info,'
                              'creative{title,body,object_type,call_to_action_type},'
                              f'insights.date_preset(maximum){{{metricas}}}'}),
