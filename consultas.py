@@ -42,7 +42,7 @@ def con_detalle(lista, detalle):
         return list(x.map(uno, lista))
 
 
-def estadisticas(token, pagina, cuenta):
+def estadisticas(token, pagina, cuenta, _usuario):
     def ig():
         d = motor.graph(f'{cuenta}/media', token, limit=CUANTOS,
                         fields='id,caption,timestamp,permalink,like_count,comments_count')['data']
@@ -61,7 +61,26 @@ def estadisticas(token, pagina, cuenta):
     return {'instagram': ig, 'facebook': fb}
 
 
-def comentarios(token, pagina, cuenta):
+def de_anuncios(token, usuario, campos):
+    """Publicaciones de anuncios: no salen entre las normales. Las que Meta no deja leer se omiten."""
+    try:
+        cuentas = motor.graph('me/adaccounts', usuario, fields='id')['data']
+        ids = {a.get('creative', {}).get('effective_object_story_id') for c in cuentas
+               for a in motor.graph(f"{c['id']}/ads", usuario, limit=100,
+                                    fields='creative{effective_object_story_id}')['data']} - {None}
+    except (motor.ErrorMeta, OSError):
+        return []
+
+    def leer(i):
+        try:
+            return motor.graph(i, token, fields=f'message,{campos}')
+        except (motor.ErrorMeta, OSError):
+            return {}
+    with ThreadPoolExecutor(6) as x:
+        return list(x.map(leer, ids))
+
+
+def comentarios(token, pagina, cuenta, usuario):
     def ig():
         d = motor.graph(f'{cuenta}/media', token, limit=CUANTOS, fields=(
             'caption,permalink,comments.limit(50){id,text,username,timestamp,replies{username,text}}'))['data']
@@ -73,10 +92,14 @@ def comentarios(token, pagina, cuenta):
 
     def fb():
         campos = ('comments.limit(50){id,message,from,created_time,permalink_url,comments{from,message}}')
-        d = motor.graph(f'{pagina}/video_reels', token, limit=CUANTOS, fields=f'description,{campos}')['data']
-        d += motor.graph(f'{pagina}/published_posts', token, limit=CUANTOS, fields=f'message,{campos}')['data']
-        d += motor.graph(f'{pagina}/ads_posts', token, limit=CUANTOS, include_inline_create='true',
-                         fields=f'message,{campos}')['data']  # anuncios: no salen como publicaciones normales
+        d, sigue = [], {}
+        for _ in range(6):  # los comentarios suelen llegar a publicaciones viejas: hasta 600
+            r = motor.graph(f'{pagina}/published_posts', token, limit=100, fields=f'message,{campos}', **sigue)
+            d += r['data']
+            if not r.get('paging', {}).get('next'):
+                break
+            sigue = {'after': r['paging']['cursors']['after']}
+        d += de_anuncios(token, usuario, campos)
         vistos = {}
         for p in d:
             for c in p.get('comments', {}).get('data', []):
@@ -106,12 +129,13 @@ def main():
     pagina, cuenta, que = e['FB_PAGE_ID'].strip(), e['IG_USER_ID'].strip(), e['QUE']
     sal = {}
     try:
-        token = motor.graph(pagina, e['META_TOKEN'].strip(), fields='access_token')['access_token']
+        usuario = e['META_TOKEN'].strip()
+        token = motor.graph(pagina, usuario, fields='access_token')['access_token']
         if que == 'responder':
             sal = responder(token, e['RED'], e['COMENTARIO'], e['TEXTO'])
         else:
             for red, leer in {'estadisticas': estadisticas, 'comentarios': comentarios}[que](
-                    token, pagina, cuenta).items():
+                    token, pagina, cuenta, usuario).items():
                 try:
                     sal[red] = leer()
                 except (motor.ErrorMeta, OSError, KeyError) as err:  # una red que falla no oculta la otra
