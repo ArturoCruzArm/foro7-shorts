@@ -31,7 +31,7 @@ MX = dt.timezone(dt.timedelta(hours=-6))  # León, sin horario de verano
 MAX_INTENTOS = 3
 ESPERA = 15  # segundos entre consultas de estado
 # Threads se publica desde este día (AAAA-MM-DD); vacío = apagado. Los videos anteriores no van a Threads.
-THREADS_DESDE = ''
+THREADS_DESDE = '2026-12-28'
 MAX_THREADS = 500
 
 
