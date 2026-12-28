@@ -26,7 +26,7 @@ REPO = 'ArturoCruzArm/foro7-shorts'
 LLAVES = os.path.join(os.path.dirname(motor.AQUI), 'llaves')
 RETIRADOS = os.path.join(motor.AQUI, 'retirados.json')
 REDES = list(motor.REDES)
-MAX_TEXTO = {'facebook': 63206, 'instagram': 2200, 'tiktok': 2200}
+MAX_TEXTO = {'facebook': 63206, 'instagram': 2200, 'tiktok': 2200, 'threads': 500}
 CAMPOS = {'titulo': 'title', 'texto': 'text', 'fecha': 'date', 'redes': 'redes', 'textos': 'textos', 'ia': 'ia',
           'segundos': 'segundos'}
 
@@ -71,7 +71,7 @@ def revisar(e):
         p.append(f"redes no válidas: {', '.join(sorted(malas)) or 'ninguna'} (hay {', '.join(REDES)})")
     for r in set(redes) & set(REDES):
         t = motor.para_red(e, r)['text']
-        if len(t) > MAX_TEXTO.get(r, len(t)):  # las historias no llevan texto
+        if (motor.largo_threads(t) if r == 'threads' else len(t)) > MAX_TEXTO.get(r, len(t)):  # las historias no llevan texto
             p.append(f'{r}: el texto tiene {len(t)} caracteres y el máximo es {MAX_TEXTO[r]}')
         if r == 'instagram' and len(re.findall(r'#\w', t)) > 30:
             p.append('instagram: más de 30 hashtags')
@@ -80,6 +80,8 @@ def revisar(e):
         p.append('el video debe durar entre 3 segundos y 15 minutos')
     if s and s > 600 and 'tiktok' in redes:
         p.append('tiktok: el video debe durar 10 minutos o menos')
+    if s and s > 300 and 'threads' in motor.redes_de(e):
+        p.append('threads: el video debe durar 5 minutos o menos')
     return p
 
 

@@ -83,6 +83,24 @@ os.remove(p.HECHOS); dup[0]=True; assert run('--publicar')==0 and H()['t.mp4']['
 os.remove(p.HECHOS); os.environ['ZERNIO_API_KEY']=''; assert run('--publicar')==0 and not H() and run('--probar')==0
 print('OK TikTok: publica, reporta fallo, no duplica y espera si no hay clave')
 
+# Threads por Zernio: apagado de inicio, solo videos desde la fecha, texto corto
+os.environ['ZERNIO_API_KEY']='SKZ'; dup[0]=False; p.guardar(p.ERRORES,{}); antes=p.THREADS_DESDE
+hoy=dt.datetime.now(p.MX).date().isoformat()
+def pedir3(url,token,datos=None,cabeceras=None,cuerpo=None,timeout=0):
+    r=pedir2(url,token,datos,cabeceras,cuerpo,timeout)
+    if '/posts/' in url: r['platforms'][0]['platform']='threads'
+    return r
+p.pedir=pedir3; estado[0]='published'
+viejo=item('v',0,redes=['threads']); viejo['date']='2026-01-01T12:00:00'
+nuevo=item('n',0,redes=['threads']); nuevo['date']=hoy+'T00:00:00'; nuevo['text']='Vals '+'muy bonito 😄 '*80+'\n\n⭐ Tus Estrellas\n#Foro7'
+p.guardar(p.COLA,[viejo,nuevo])
+p.THREADS_DESDE=''; assert run('--publicar')==0 and not H()
+p.THREADS_DESDE=hoy; assert run('--publicar')==0 and list(H())==['n.mp4'] and H()['n.mp4']['threads']['id']=='https://tt/1'
+b=[b for r,b in zc if r=='posts'][-1]; assert b['platforms']==[{'platform':'threads','accountId':'TT'}]
+assert p.largo_threads(b['content'])<=500 and 'Estrellas' not in b['content'] and '#' not in b['content'] and 'invitados.org' in b['content']
+os.remove(p.HECHOS); p.THREADS_DESDE=antes; p.pedir=pedir2; os.environ['ZERNIO_API_KEY']=''
+print('OK Threads: apagado de inicio, no publica videos viejos y acorta el texto')
+
 # consultas: estadísticas, comentarios, respuesta y cifrado
 import consultas as q, redes as rd
 from contextlib import redirect_stdout
@@ -156,7 +174,7 @@ assert cli('sincronizar')[0]==1 and cli('ejecutar','--modo','publicar')[0]==1; p
 c,o=cli('agregar','--url','https://x/n.mp4','--titulo','Ñandú 💍','--texto','hola'); n=json.loads(o); assert c==0 and n['date']>cola[1]['date']
 assert dt.datetime.fromisoformat(n['date']).hour==(12 if dt.datetime.fromisoformat(n['date']).weekday()>=5 else 20)
 for mal in (['--url','https://x/n.mp4','--titulo','a','--texto','b'],['--url','https://x/z.mp4','--titulo','a','--texto','b'*2201],
-  ['--url','https://x/z.mp4','--titulo','a','--texto','b','--redes','threads'],['--url','https://x/z.mp4','--titulo','a','--texto','b','--fecha','mañana'],
+  ['--url','https://x/z.mp4','--titulo','a','--texto','b','--redes','mastodon'],['--url','https://x/z.mp4','--titulo','a','--texto','b','--fecha','mañana'],
   ['--url','https://x/z.mp4']): assert cli('agregar',*mal)[0]==1,mal
 print('OK agrega en el día libre y rechaza lo inválido')
 msgs=[{'id':1,'method':'initialize','params':{'protocolVersion':'2025-06-18'}},{'method':'notifications/initialized'},{'id':2,'method':'tools/list'},

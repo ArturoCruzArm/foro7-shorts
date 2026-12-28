@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Publica el short que toca: Facebook e Instagram con la API de Meta, TikTok por medio de Zernio.
+"""Publica el short que toca: Facebook e Instagram con la API de Meta, TikTok y Threads por medio de Zernio.
 
   python publicar.py              simulación: dice qué publicaría, no publica
   python publicar.py --publicar   publica de verdad
@@ -8,7 +8,7 @@
 Lee cola.json; anota en publicados.json y errores.json. Máximo un short por red en cada ejecución.
 Tras MAX_INTENTOS fallos, ese short se salta en esa red para no detener la fila.
 Variables de entorno: META_TOKEN (secreto), FB_PAGE_ID, IG_USER_ID, ZERNIO_API_KEY (secreto).
-Sin ZERNIO_API_KEY, TikTok espera su turno y las otras redes siguen.
+Sin ZERNIO_API_KEY, TikTok y Threads esperan su turno y las otras redes siguen.
 """
 import datetime as dt
 import json
@@ -30,6 +30,9 @@ ZERNIO = 'https://api.zernio.com/v2/'
 MX = dt.timezone(dt.timedelta(hours=-6))  # León, sin horario de verano
 MAX_INTENTOS = 3
 ESPERA = 15  # segundos entre consultas de estado
+# Threads se publica desde este día (AAAA-MM-DD); vacío = apagado. Los videos anteriores no van a Threads.
+THREADS_DESDE = ''
+MAX_THREADS = 500
 
 
 class ErrorMeta(Exception):
@@ -171,25 +174,27 @@ def zernio(ruta, clave, datos=None, idem=None):
     return pedir(ZERNIO + ruta, clave, cabeceras=h, cuerpo=None if datos is None else json.dumps(datos).encode())
 
 
-def cuenta_tiktok(clave):
-    c = [x for x in zernio('accounts?platform=tiktok', clave)['data'] if x.get('status') == 'connected']
+def cuenta_zernio(clave, red):
+    c = [x for x in zernio(f'accounts?platform={red}', clave)['data'] if x.get('status') == 'connected']
     if len(c) != 1:
-        raise ErrorMeta(f'Zernio debe tener una sola cuenta de TikTok conectada y tiene {len(c)}.')
+        raise ErrorMeta(f'Zernio debe tener una sola cuenta de {red} conectada y tiene {len(c)}.')
     return c[0]
 
 
-def tiktok(item, archivo, clave, cuenta):
+def por_zernio(red, item, archivo, clave, cuenta, opciones=None):
     sub = zernio('media/uploads', clave, {'filename': item['file'], 'contentType': 'video/mp4'})
     with open(archivo, 'rb') as f:  # dirección temporal ya firmada: no lleva la clave
         req = urllib.request.Request(sub['uploadUrl'], data=f.read(), method='PUT',
                                      headers={'Content-Type': 'video/mp4'})
     urllib.request.urlopen(req, timeout=300).close()
     url = zernio(f"media/uploads/{sub['id']}/complete", clave, {})['url']
-    opciones = {'privacyLevel': 'PUBLIC_TO_EVERYONE', 'videoMadeWithAi': bool(item.get('ia'))}
+    destino = {'platform': red, 'accountId': cuenta}
+    if opciones:
+        destino['platformOptions'] = opciones
     try:
         post = zernio('posts', clave, {
             'content': item['text'], 'mediaItems': [{'type': 'video', 'url': url}], 'publishNow': True,
-            'platforms': [{'platform': 'tiktok', 'accountId': cuenta, 'platformOptions': opciones}]})
+            'platforms': [destino]})
     except ErrorMeta as err:
         if 'duplicate_content' in str(err):  # un intento anterior sí llegó a Zernio
             return 'ya-enviado'
@@ -201,27 +206,63 @@ def tiktok(item, archivo, clave, cuenta):
             est = zernio(f"posts/{post['id']}", clave)
         except (ErrorMeta, OSError):
             continue
-        red = next((p for p in est.get('platforms', []) if p.get('platform') == 'tiktok'), {})
-        if 'failed' in (est.get('status'), red.get('status')) or red.get('status') == 'cancelled':
-            raise ErrorMeta(f"TikTok no lo aceptó: {red.get('error')}")
-        if red.get('status') == 'published':
-            return red.get('platformPostUrl') or post['id']
+        suya = next((p for p in est.get('platforms', []) if p.get('platform') == red), {})
+        if 'failed' in (est.get('status'), suya.get('status')) or suya.get('status') == 'cancelled':
+            raise ErrorMeta(f"{red} no lo aceptó: {suya.get('error')}")
+        if suya.get('status') == 'published':
+            return suya.get('platformPostUrl') or post['id']
     return post['id']
 
 
-REDES = {'facebook': facebook, 'instagram': instagram, 'tiktok': tiktok,
+def tiktok(item, archivo, clave, cuenta):
+    return por_zernio('tiktok', item, archivo, clave, cuenta,
+                      {'privacyLevel': 'PUBLIC_TO_EVERYONE', 'videoMadeWithAi': bool(item.get('ia'))})
+
+
+def threads(item, archivo, clave, cuenta):
+    return por_zernio('threads', item, archivo, clave, cuenta)
+
+
+def largo_threads(texto):
+    """Threads cuenta cada emoji por sus bytes, no como un solo carácter."""
+    return sum(len(c.encode()) if ord(c) > 0x2000 else 1 for c in texto)
+
+
+def texto_threads(texto):
+    """Versión corta: la descripción del video y cómo cotizar, sin hashtags ni avisos de otras redes."""
+    cierre = '📲 Cotiza tu evento: https://invitados.org · WhatsApp 477 920 3776'
+    cuerpo = []
+    for parrafo in texto.split('\n\n'):
+        if parrafo.startswith(('Producción audiovisual', '🙌', '⭐', '📲', '#')):
+            break
+        cuerpo.append(parrafo.strip())
+    cuerpo = '\n\n'.join(cuerpo) or texto.split('\n')[0]
+    cabe = MAX_THREADS - largo_threads('\n\n' + cierre)
+    if largo_threads(cuerpo) > cabe:
+        while largo_threads(cuerpo) > cabe - 3:
+            cuerpo = cuerpo.rsplit(None, 1)[0] if len(cuerpo.split()) > 1 else cuerpo[:-1]
+        cuerpo = cuerpo.rstrip(' .,;:') + '…'
+    return cuerpo + '\n\n' + cierre
+
+
+REDES = {'facebook': facebook, 'instagram': instagram, 'tiktok': tiktok, 'threads': threads,
          'historia_facebook': historia_facebook, 'historia_instagram': historia_instagram}
 
 
 def redes_de(item):
     """Redes donde va este video. Meta solo acepta historias de 3 a 60 segundos."""
     corto = 3 <= item.get('segundos', 0) <= 60
-    return [r for r in item.get('redes', REDES) if corto or not r.startswith('historia_')]
+    hilos = bool(THREADS_DESDE) and item['date'][:10] >= THREADS_DESDE
+    return [r for r in item.get('redes', REDES)
+            if (corto or not r.startswith('historia_')) and (hilos or r != 'threads')]
 
 
 def para_red(item, red):
     """El elemento con el texto propio de esa red, si lo tiene."""
-    return {**item, 'text': item.get('textos', {}).get(red, item['text'])}
+    texto = item.get('textos', {}).get(red)
+    if texto is None:
+        texto = texto_threads(item['text']) if red == 'threads' else item['text']
+    return {**item, 'text': texto}
 
 
 def pendiente(cola, hechos, errores, red, ahora):
@@ -274,12 +315,16 @@ def main():
     pag = graph(cuentas['facebook'], token, fields='name,access_token')
     usuario = token
     token = pag.get('access_token') or token  # token de la página, derivado del de usuario
-    claves = {red: token for red in REDES} | {'tiktok': clave}
+    claves = {red: token for red in REDES} | {'tiktok': clave, 'threads': clave}
     if '--probar' in args:
         ig = graph(cuentas['instagram'], token, fields='username')
         print(f"Token correcto. Página: {pag['name']} | Instagram: {ig['username']}")
         diagnostico(usuario, token, cuentas['facebook'])
-        print('TikTok: ' + (cuenta_tiktok(clave).get('username') or 'sin nombre' if clave else 'falta ZERNIO_API_KEY'))
+        print('TikTok: ' + (cuenta_zernio(clave, 'tiktok').get('username') or 'sin nombre' if clave else 'falta ZERNIO_API_KEY'))
+        try:
+            print('Threads: ' + (cuenta_zernio(clave, 'threads').get('username') or 'sin nombre' if clave else 'falta ZERNIO_API_KEY'))
+        except ErrorMeta:
+            print('Threads: sin conectar')
         return 0
 
     fallos = 0
@@ -291,8 +336,8 @@ def main():
             try:
                 if not os.path.exists(archivo):
                     urllib.request.urlretrieve(e['url'], archivo)
-                if red == 'tiktok':
-                    cuentas[red] = cuenta_tiktok(clave)['id']
+                if red in ('tiktok', 'threads'):
+                    cuentas[red] = cuenta_zernio(clave, red)['id']
                 pid = REDES[red](e, archivo, claves[red], cuentas[red])
             except (ErrorMeta, OSError, KeyError) as err:
                 n = errores.setdefault(e['file'], {}).get(red, {}).get('intentos', 0) + 1
