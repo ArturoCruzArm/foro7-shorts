@@ -9,7 +9,7 @@ on:
         required: true
       que:
         type: choice
-        options: [estadisticas, comentarios, campanas, responder, crear_campanas]
+        options: [estadisticas, comentarios, campanas, responder, crear_campanas, empezar_ya]
         required: true
       red:
         default: ''
