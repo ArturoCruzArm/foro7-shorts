@@ -94,6 +94,7 @@ def g(ruta,token,datos=None,**k):
     if ruta=='m1/insights': raise p.ErrorMeta('sin datos')
     if ruta=='m2/insights': return {'data':[{'name':'views','values':[{'value':50}]}]}
     if ruta=='PG/video_reels' and 'views' in f: raise p.ErrorMeta('fb caido')
+    if ruta=='PG/ads_posts': return {'data':[{'message':'Anuncio','comments':{'data':[{'id':'5_1','message':'costo','created_time':'2026-12-15'}]}}]}
     if ruta in('PG/video_reels','PG/published_posts'): return {'data':[{'description':'V','comments':{'data':[{'id':'9_7','message':'hola','from':{'id':'x','name':'Leo'},'created_time':'2026-12-27'},{'id':'9_8','message':'gracias','from':{'id':'PG'}}]}}]}
     raise AssertionError(ruta)
 p.graph=g; os.chdir(T)
@@ -105,7 +106,7 @@ def consulta(que,**d):
     crudo=open('s.cms','rb').read(); assert b'precio?' not in crudo
     return json.loads(rd.descifrar('s.cms'))
 rd.pedir_consulta=consulta
-c=rd.comentarios(); assert [x['id'] for x in c['instagram']]==['1'] and [x['id'] for x in c['facebook']]==['9_7']
+c=rd.comentarios(); assert [x['id'] for x in c['instagram']]==['1'] and [x['id'] for x in c['facebook']]==['9_7','5_1']
 assert len(rd.comentarios(todos=True)['instagram'])==2
 e=rd.estadisticas(); assert e['instagram']['mejores'][0]['vistas']==50 and 'aviso' in e['instagram']['mejores'][1] and e['error_facebook']=='fb caido'
 assert rd.responder_comentario('instagram','1','Hola')['id']=='R1' and posts==[('1/replies',{'message':'Hola'})]

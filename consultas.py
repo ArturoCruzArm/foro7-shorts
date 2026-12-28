@@ -75,6 +75,8 @@ def comentarios(token, pagina, cuenta):
         campos = ('comments.limit(50){id,message,from,created_time,permalink_url,comments{from,message}}')
         d = motor.graph(f'{pagina}/video_reels', token, limit=CUANTOS, fields=f'description,{campos}')['data']
         d += motor.graph(f'{pagina}/published_posts', token, limit=CUANTOS, fields=f'message,{campos}')['data']
+        d += motor.graph(f'{pagina}/ads_posts', token, limit=CUANTOS, include_inline_create='true',
+                         fields=f'message,{campos}')['data']  # anuncios: no salen como publicaciones normales
         vistos = {}
         for p in d:
             for c in p.get('comments', {}).get('data', []):
