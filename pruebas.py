@@ -14,6 +14,7 @@ def pedir(url,token,datos=None,cabeceras=None,cuerpo=None,timeout=0):
     assert 'SECRETO' not in url and 'PTOK' not in url
     calls.append((url.replace(p.API,''),datos))
     if any(f in url for f in falla): raise p.ErrorMeta('simulado')
+    if 'fields=username' in url: return {'username':'foro7'}
     if 'access_token' in url: return {'name':'Foro 7','access_token':'PTOK'}
     if cuerpo: return {'success':True}
     if datos is None and ('/media?' in url or '/video_reels?' in url or '/videos?' in url): return {'data':previos}
@@ -46,6 +47,35 @@ assert any((c[1] or {}).get('caption')=='solo IG' for c in calls); h=H()
 assert 'malo.mp4' not in h and set(h['bueno.mp4'])=={'facebook','instagram'}; print('OK salta tras 3 fallos, redes y texto por red')
 assert 'SECRETO' not in open(p.ERRORES,encoding='utf-8').read()
 
+# TikTok por Zernio
+os.remove(p.HECHOS); p.guardar(p.ERRORES,{}); os.environ['ZERNIO_API_KEY']='SKZ'
+class Resp:
+    def close(self): pass
+puts=[]; p.urllib.request.urlopen=lambda r,timeout=0:(puts.append(r),Resp())[1]
+estado=['published']; dup=[False]; zc=[]; meta=pedir
+def pedir2(url,token,datos=None,cabeceras=None,cuerpo=None,timeout=0):
+    if not url.startswith(p.ZERNIO): assert token!='SKZ'; return meta(url,token,datos,cabeceras,cuerpo)
+    assert cabeceras['Authorization']=='Bearer SKZ' and 'SKZ' not in url
+    r=url[len(p.ZERNIO):]; b=json.loads(cuerpo) if cuerpo else None; zc.append((r,b))
+    if b is not None: assert cabeceras['Idempotency-Key']
+    if r.startswith('accounts'): return {'data':[{'id':'TT','status':'connected','username':'u'}]}
+    if r=='media/uploads': return {'id':'S','uploadUrl':'https://sub/S'}
+    if r.endswith('/complete'): return {'url':'https://m/v.mp4'}
+    if r=='posts':
+        if dup[0]: raise p.ErrorMeta('HTTP 409: duplicate_content')
+        return {'id':'P1'}
+    return {'status':estado[0],'platforms':[{'platform':'tiktok','status':estado[0],'platformPostUrl':'https://tt/1','error':'x'}]}
+p.pedir=pedir2
+p.guardar(p.COLA,[item('t',-1,redes=['tiktok'],ia=True)])
+estado[0]='failed'; assert run('--publicar')==1 and not H()
+estado[0]='processing'; assert run('--publicar')==0 and H()['t.mp4']['tiktok']['id']=='P1'
+os.remove(p.HECHOS); estado[0]='published'; assert run('--publicar')==0 and H()['t.mp4']['tiktok']['id']=='https://tt/1'
+b=[b for r,b in zc if r=='posts'][-1]; assert b['publishNow'] and b['platforms'][0]['platformOptions']['videoMadeWithAi'] and b['platforms'][0]['accountId']=='TT'
+assert all('Authorization' not in r.headers for r in puts) and run('--probar')==0
+os.remove(p.HECHOS); dup[0]=True; assert run('--publicar')==0 and H()['t.mp4']['tiktok']['id']=='ya-enviado'
+os.remove(p.HECHOS); os.environ['ZERNIO_API_KEY']=''; assert run('--publicar')==0 and not H() and run('--probar')==0
+print('OK TikTok: publica, reporta fallo, no duplica y espera si no hay clave')
+
 # herramienta: línea de texto y MCP, sobre una copia
 C=T+'/copia'; os.mkdir(C)
 for f in ('publicar.py','redes.py'): shutil.copy(os.path.join(AQUI,f),C)
@@ -57,7 +87,7 @@ assert cli('sincronizar')[0]==1 and cli('ejecutar','--modo','publicar')[0]==1; p
 c,o=cli('agregar','--url','https://x/n.mp4','--titulo','Ñandú 💍','--texto','hola'); n=json.loads(o); assert c==0 and n['date']>cola[1]['date']
 assert dt.datetime.fromisoformat(n['date']).hour==(12 if dt.datetime.fromisoformat(n['date']).weekday()>=5 else 20)
 for mal in (['--url','https://x/n.mp4','--titulo','a','--texto','b'],['--url','https://x/z.mp4','--titulo','a','--texto','b'*2201],
-  ['--url','https://x/z.mp4','--titulo','a','--texto','b','--redes','tiktok'],['--url','https://x/z.mp4','--titulo','a','--texto','b','--fecha','mañana'],
+  ['--url','https://x/z.mp4','--titulo','a','--texto','b','--redes','threads'],['--url','https://x/z.mp4','--titulo','a','--texto','b','--fecha','mañana'],
   ['--url','https://x/z.mp4']): assert cli('agregar',*mal)[0]==1,mal
 print('OK agrega en el día libre y rechaza lo inválido')
 msgs=[{'id':1,'method':'initialize','params':{'protocolVersion':'2025-06-18'}},{'method':'notifications/initialized'},{'id':2,'method':'tools/list'},

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Publica en Facebook e Instagram el short que toca, con la API oficial de Meta.
+"""Publica el short que toca: Facebook e Instagram con la API de Meta, TikTok por medio de Zernio.
 
   python publicar.py              simulación: dice qué publicaría, no publica
   python publicar.py --publicar   publica de verdad
@@ -7,7 +7,8 @@
 
 Lee cola.json; anota en publicados.json y errores.json. Máximo un short por red en cada ejecución.
 Tras MAX_INTENTOS fallos, ese short se salta en esa red para no detener la fila.
-Variables de entorno: META_TOKEN (secreto), FB_PAGE_ID, IG_USER_ID.
+Variables de entorno: META_TOKEN (secreto), FB_PAGE_ID, IG_USER_ID, ZERNIO_API_KEY (secreto).
+Sin ZERNIO_API_KEY, TikTok espera su turno y las otras redes siguen.
 """
 import datetime as dt
 import json
@@ -18,19 +19,21 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 COLA = os.path.join(AQUI, 'cola.json')
 HECHOS = os.path.join(AQUI, 'publicados.json')
 ERRORES = os.path.join(AQUI, 'errores.json')
 API = 'https://graph.facebook.com/v27.0/'
+ZERNIO = 'https://api.zernio.com/v2/'
 MX = dt.timezone(dt.timedelta(hours=-6))  # León, sin horario de verano
 MAX_INTENTOS = 3
 ESPERA = 15  # segundos entre consultas de estado
 
 
 class ErrorMeta(Exception):
-    pass
+    """Respuesta de error de la red (Meta o Zernio)."""
 
 
 def leer(path, defecto):
@@ -134,7 +137,53 @@ def instagram(item, archivo, token, cuenta):
     raise ErrorMeta('Instagram tardó más de 10 minutos en procesar el video.')
 
 
-REDES = {'facebook': facebook, 'instagram': instagram}
+def zernio(ruta, clave, datos=None, idem=None):
+    h = {'Authorization': 'Bearer ' + clave}
+    if datos is not None:
+        h['Content-Type'] = 'application/json'
+        h['Idempotency-Key'] = idem or str(uuid.uuid4())
+    return pedir(ZERNIO + ruta, clave, cabeceras=h, cuerpo=None if datos is None else json.dumps(datos).encode())
+
+
+def cuenta_tiktok(clave):
+    c = [x for x in zernio('accounts?platform=tiktok', clave)['data'] if x.get('status') == 'connected']
+    if len(c) != 1:
+        raise ErrorMeta(f'Zernio debe tener una sola cuenta de TikTok conectada y tiene {len(c)}.')
+    return c[0]
+
+
+def tiktok(item, archivo, clave, cuenta):
+    sub = zernio('media/uploads', clave, {'filename': item['file'], 'contentType': 'video/mp4'})
+    with open(archivo, 'rb') as f:  # dirección temporal ya firmada: no lleva la clave
+        req = urllib.request.Request(sub['uploadUrl'], data=f.read(), method='PUT',
+                                     headers={'Content-Type': 'video/mp4'})
+    urllib.request.urlopen(req, timeout=300).close()
+    url = zernio(f"media/uploads/{sub['id']}/complete", clave, {})['url']
+    opciones = {'privacyLevel': 'PUBLIC_TO_EVERYONE', 'videoMadeWithAi': bool(item.get('ia'))}
+    try:
+        post = zernio('posts', clave, {
+            'content': item['text'], 'mediaItems': [{'type': 'video', 'url': url}], 'publishNow': True,
+            'platforms': [{'platform': 'tiktok', 'accountId': cuenta, 'platformOptions': opciones}]})
+    except ErrorMeta as err:
+        if 'duplicate_content' in str(err):  # un intento anterior sí llegó a Zernio
+            return 'ya-enviado'
+        raise
+    # Zernio ya lo recibió: solo un fallo explícito cuenta como error, para no publicarlo dos veces.
+    for _ in range(20):
+        time.sleep(ESPERA)
+        try:
+            est = zernio(f"posts/{post['id']}", clave)
+        except (ErrorMeta, OSError):
+            continue
+        red = next((p for p in est.get('platforms', []) if p.get('platform') == 'tiktok'), {})
+        if 'failed' in (est.get('status'), red.get('status')) or red.get('status') == 'cancelled':
+            raise ErrorMeta(f"TikTok no lo aceptó: {red.get('error')}")
+        if red.get('status') == 'published':
+            return red.get('platformPostUrl') or post['id']
+    return post['id']
+
+
+REDES = {'facebook': facebook, 'instagram': instagram, 'tiktok': tiktok}
 
 
 def para_red(item, red):
@@ -168,24 +217,29 @@ def main():
         return 0
 
     token = os.environ['META_TOKEN'].strip()
+    clave = os.environ.get('ZERNIO_API_KEY', '').strip()
     cuentas = {'facebook': os.environ['FB_PAGE_ID'].strip(), 'instagram': os.environ['IG_USER_ID'].strip()}
     pag = graph(cuentas['facebook'], token, fields='name,access_token')
     token = pag.get('access_token') or token  # token de la página, derivado del de usuario
+    claves = {'facebook': token, 'instagram': token, 'tiktok': clave}
     if '--probar' in args:
         ig = graph(cuentas['instagram'], token, fields='username')
         print(f"Token correcto. Página: {pag['name']} | Instagram: {ig['username']}")
+        print('TikTok: ' + (cuenta_tiktok(clave).get('username') or 'sin nombre' if clave else 'falta ZERNIO_API_KEY'))
         return 0
 
     fallos = 0
     with tempfile.TemporaryDirectory() as tmp:
         for red, e in turnos.items():
-            if not e:
+            if not e or not claves[red]:
                 continue
             archivo = os.path.join(tmp, e['file'])
             try:
                 if not os.path.exists(archivo):
                     urllib.request.urlretrieve(e['url'], archivo)
-                pid = REDES[red](e, archivo, token, cuentas[red])
+                if red == 'tiktok':
+                    cuentas[red] = cuenta_tiktok(clave)['id']
+                pid = REDES[red](e, archivo, claves[red], cuentas[red])
             except (ErrorMeta, OSError, KeyError) as err:
                 n = errores.setdefault(e['file'], {}).get(red, {}).get('intentos', 0) + 1
                 errores[e['file']][red] = {'intentos': n, 'error': str(err)[:500],

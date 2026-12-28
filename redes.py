@@ -21,7 +21,7 @@ import publicar as motor
 REPO = 'ArturoCruzArm/foro7-shorts'
 RETIRADOS = os.path.join(motor.AQUI, 'retirados.json')
 REDES = list(motor.REDES)
-MAX_TEXTO = {'facebook': 63206, 'instagram': 2200}
+MAX_TEXTO = {'facebook': 63206, 'instagram': 2200, 'tiktok': 2200}
 CAMPOS = {'titulo': 'title', 'texto': 'text', 'fecha': 'date', 'redes': 'redes', 'textos': 'textos', 'ia': 'ia',
           'segundos': 'segundos'}
 
@@ -73,6 +73,8 @@ def revisar(e):
     s = e.get('segundos')
     if s is not None and not 3 <= s <= 900:
         p.append('el video debe durar entre 3 segundos y 15 minutos')
+    if s and s > 600 and 'tiktok' in redes:
+        p.append('tiktok: el video debe durar 10 minutos o menos')
     return p
 
 
