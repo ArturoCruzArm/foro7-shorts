@@ -120,6 +120,14 @@ c=rd.comentarios(); assert [x['id'] for x in c['instagram']]==['1'] and [x['id']
 assert len(rd.comentarios(todos=True)['instagram'])==2
 e=rd.estadisticas(); assert e['instagram']['mejores'][0]['vistas']==50 and 'aviso' in e['instagram']['mejores'][1] and e['error_facebook']=='fb caido'
 assert rd.responder_comentario('instagram','1','Hola')['id']=='R1' and posts==[('1/replies',{'message':'Hola'})]
+def g2(ruta,token,datos=None,**k):
+    assert datos is None
+    if ruta=='me/adaccounts': return {'data':[{'id':'act_1','name':'F'}]}
+    if ruta=='act_1/campaigns': return {'data':[{'id':k.get('after','c1')}],'paging':{} if k.get('after') else {'next':'x','cursors':{'after':'c2'}}}
+    if ruta=='act_1/ads': raise p.ErrorMeta('no')
+    if ruta=='PG': return {'access_token':'PT'}
+    return {'data':[]}
+p.graph=g2; a=consulta('campanas')['anuncios'][0]; assert [x['id'] for x in a['campanas']]==['c1','c2'] and 'aviso' in a['anuncios']; p.graph=g
 assert 'error' in consulta('responder',red='instagram',comentario='1/../x',texto='a') and len(posts)==1
 os.chdir(AQUI); print('OK consultas: privadas, cifradas, y responde solo lo pedido')
 
@@ -143,6 +151,6 @@ msgs=[{'id':1,'method':'initialize','params':{'protocolVersion':'2025-06-18'}},{
  {'id':5,'method':'tools/call','params':{'name':'editar','arguments':{'archivo':'nada.mp4','texto':'x'}}},{'id':6,'method':'otro'}]
 r=subprocess.run([sys.executable,C+'/redes.py','mcp'],input='\n'.join(json.dumps({'jsonrpc':'2.0',**m}) for m in msgs),capture_output=True,text=True,encoding='utf-8')
 R={x['id']:x for x in map(json.loads,r.stdout.splitlines())}; assert len(R)==6,r.stderr
-assert len(R[2]['result']['tools'])==11 and 'nuevo ñ' in R[3]['result']['content'][0]['text'] and not R[4]['result']['isError'] and R[5]['result']['isError'] and 'error' in R[6]
+assert len(R[2]['result']['tools'])==12 and 'nuevo ñ' in R[3]['result']['content'][0]['text'] and not R[4]['result']['isError'] and R[5]['result']['isError'] and 'error' in R[6]
 assert len(p.leer(C+'/cola.json',[]))==2 and p.leer(C+'/retirados.json',[])[0]['file']=='n.mp4'; print('OK MCP: lista, edita, retira y avisa errores')
 shutil.rmtree(T); print('TODO BIEN')

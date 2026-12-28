@@ -117,6 +117,48 @@ def comentarios(token, pagina, cuenta, usuario):
     return {'instagram': ig, 'facebook': fb}
 
 
+def campanas(_token, _pagina, _cuenta, usuario):
+    """Todas las campañas con su resultado histórico. Solo lectura: no cambia ni activa nada."""
+    metricas = ('spend,impressions,reach,frequency,ctr,cpm,inline_link_clicks,actions,date_start,date_stop')
+
+    def todo(ruta, **k):
+        r = motor.graph(ruta, usuario, limit=50, **k)
+        d = r['data']
+        while r.get('paging', {}).get('next') and len(d) < 500:
+            r = motor.graph(ruta, usuario, limit=50, after=r['paging']['cursors']['after'], **k)
+            d += r['data']
+        return d
+
+    def leer(ruta, k):
+        try:
+            return todo(ruta, **k)
+        except (motor.ErrorMeta, OSError, KeyError) as err:
+            return {'aviso': str(err)[:400]}
+
+    def ads():
+        sal = []
+        for c in todo('me/adaccounts', fields='id,name,currency,account_status,disable_reason,amount_spent,balance,spend_cap'):
+            i, res = c['id'], {'level': 'account', 'date_preset': 'maximum', 'fields': metricas}
+            partes = {
+                'campanas': (f'{i}/campaigns', {'fields': 'id,name,objective,effective_status,created_time,start_time,stop_time,'
+                             f'daily_budget,lifetime_budget,insights.date_preset(maximum){{{metricas}}}'}),
+                'conjuntos': (f'{i}/adsets', {'fields': 'id,name,campaign_id,effective_status,optimization_goal,destination_type,'
+                              'daily_budget,lifetime_budget,start_time,end_time,targeting,issues_info'}),
+                'anuncios': (f'{i}/ads', {'fields': 'id,name,campaign_id,effective_status,issues_info,'
+                             'creative{title,body,object_type,call_to_action_type},'
+                             f'insights.date_preset(maximum){{{metricas}}}'}),
+                'por_edad': (f'{i}/insights', {**res, 'breakdowns': 'age,gender'}),
+                'por_lugar': (f'{i}/insights', {**res, 'breakdowns': 'publisher_platform,platform_position'}),
+                'por_region': (f'{i}/insights', {**res, 'breakdowns': 'region'}),
+                'por_mes': (f'{i}/insights', {**res, 'time_increment': 'monthly'}),
+            }
+            with ThreadPoolExecutor(4) as x:
+                f = {n: x.submit(leer, *p) for n, p in partes.items()}
+                sal.append({'cuenta': c, **{n: v.result() for n, v in f.items()}})
+        return sal
+    return {'anuncios': ads}
+
+
 def responder(token, red, comentario, texto):
     if red not in ('facebook', 'instagram') or not re.fullmatch(r'[0-9_]+', comentario) or not texto.strip():
         raise motor.ErrorMeta('Datos no válidos para responder.')
@@ -134,7 +176,7 @@ def main():
         if que == 'responder':
             sal = responder(token, e['RED'], e['COMENTARIO'], e['TEXTO'])
         else:
-            for red, leer in {'estadisticas': estadisticas, 'comentarios': comentarios}[que](
+            for red, leer in {'estadisticas': estadisticas, 'comentarios': comentarios, 'campanas': campanas}[que](
                     token, pagina, cuenta, usuario).items():
                 try:
                     sal[red] = leer()
