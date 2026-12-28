@@ -168,6 +168,24 @@ def responder(token, red, comentario, texto):
     return {'respondido': comentario, 'id': motor.graph(ruta, token, {'message': texto})['id']}
 
 
+def fotos_instagram(token, cuenta):
+    """Todas las fotos publicadas en Instagram (sin videos), con su texto y enlace temporal de descarga."""
+    campos = 'id,caption,media_type,media_url,permalink,timestamp,children{media_type,media_url}'
+    sal, despues = [], None
+    for _ in range(40):
+        r = motor.graph(f'{cuenta}/media', token, fields=campos, limit=50, **({'after': despues} if despues else {}))
+        for m in r['data']:
+            hijos = m.pop('children', {}).get('data', []) or [m]
+            urls = [h['media_url'] for h in hijos if h.get('media_type') == 'IMAGE' and h.get('media_url')]
+            if urls:
+                sal.append({'id': m['id'], 'texto': m.get('caption', ''), 'fecha': m['timestamp'],
+                            'enlace': m.get('permalink'), 'fotos': urls})
+        despues = r.get('paging', {}).get('cursors', {}).get('after') if r.get('paging', {}).get('next') else None
+        if not despues:
+            break
+    return {'fotos': sal}
+
+
 def empezar_ya(token, conjunto, tope=''):
     """Adelanta a este momento el inicio de un conjunto de anuncios que aún no empieza. No toca fin ni segmento;
     el tope de por vida solo cambia si se da uno (en pesos, máximo 400)."""
@@ -194,6 +212,8 @@ def main():
             sal = responder(token, e['RED'], e['COMENTARIO'], e['TEXTO'])
         elif que == 'empezar_ya':
             sal = empezar_ya(usuario, e['COMENTARIO'], e['TEXTO'].strip())
+        elif que == 'fotos_instagram':
+            sal = fotos_instagram(token, cuenta)
         elif que == 'crear_campanas':  # siempre apagadas
             sal = {'campanas': crear_campanas.main(usuario, pagina, cuenta)}
         else:
