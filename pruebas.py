@@ -76,6 +76,42 @@ os.remove(p.HECHOS); dup[0]=True; assert run('--publicar')==0 and H()['t.mp4']['
 os.remove(p.HECHOS); os.environ['ZERNIO_API_KEY']=''; assert run('--publicar')==0 and not H() and run('--probar')==0
 print('OK TikTok: publica, reporta fallo, no duplica y espera si no hay clave')
 
+# consultas: estadísticas, comentarios, respuesta y cifrado
+import consultas as q, redes as rd
+from contextlib import redirect_stdout
+import io
+posts=[]
+def g(ruta,token,datos=None,**k):
+    if datos: posts.append((ruta,datos)); return {'id':'R1'}
+    f=k.get('fields','')
+    if f=='access_token': return {'access_token':'PT'}
+    if f=='username': return {'username':'foro7'}
+    if ruta=='IG/media' and 'comments.' in f: return {'data':[{'caption':'A\nb','permalink':'u','comments':{'data':[
+        {'id':'1','text':'precio?','username':'ana','timestamp':'2026-12-27T01:00:00+0000'},
+        {'id':'2','text':'wow','username':'luz','timestamp':'2026-12-26T01:00:00+0000','replies':{'data':[{'username':'foro7'}]}},
+        {'id':'3','text':'yo','username':'foro7','timestamp':'x'}]}},{'caption':'sin'}]}
+    if ruta=='IG/media': return {'data':[{'id':'m1','caption':'uno','timestamp':'2026-12-01T','permalink':'u'},{'id':'m2','caption':'dos','timestamp':'2026-12-02T'}]}
+    if ruta=='m1/insights': raise p.ErrorMeta('sin datos')
+    if ruta=='m2/insights': return {'data':[{'name':'views','values':[{'value':50}]}]}
+    if ruta=='PG/video_reels' and 'views' in f: raise p.ErrorMeta('fb caido')
+    if ruta in('PG/video_reels','PG/published_posts'): return {'data':[{'description':'V','comments':{'data':[{'id':'9_7','message':'hola','from':{'id':'x','name':'Leo'},'created_time':'2026-12-27'},{'id':'9_8','message':'gracias','from':{'id':'PG'}}]}}]}
+    raise AssertionError(ruta)
+p.graph=g; os.chdir(T)
+def consulta(que,**d):
+    os.environ.update(QUE=que,**{k.upper():v for k,v in d.items()}); b=io.StringIO()
+    with redirect_stdout(b): q.main()
+    assert b.getvalue().strip()=='Consulta terminada.'  # nada de contenido en registros públicos
+    subprocess.run([shutil.which('openssl'),'cms','-encrypt','-binary','-aes-256-cbc','-in','salida.json','-outform','DER','-out','s.cms',os.path.join(AQUI,'llave_publica.pem')],check=True)
+    crudo=open('s.cms','rb').read(); assert b'precio?' not in crudo
+    return json.loads(rd.descifrar('s.cms'))
+rd.pedir_consulta=consulta
+c=rd.comentarios(); assert [x['id'] for x in c['instagram']]==['1'] and [x['id'] for x in c['facebook']]==['9_7']
+assert len(rd.comentarios(todos=True)['instagram'])==2
+e=rd.estadisticas(); assert e['instagram']['mejores'][0]['vistas']==50 and 'aviso' in e['instagram']['mejores'][1] and e['error_facebook']=='fb caido'
+assert rd.responder_comentario('instagram','1','Hola')['id']=='R1' and posts==[('1/replies',{'message':'Hola'})]
+assert 'error' in consulta('responder',red='instagram',comentario='1/../x',texto='a') and len(posts)==1
+os.chdir(AQUI); print('OK consultas: privadas, cifradas, y responde solo lo pedido')
+
 # herramienta: línea de texto y MCP, sobre una copia
 C=T+'/copia'; os.mkdir(C)
 for f in ('publicar.py','redes.py'): shutil.copy(os.path.join(AQUI,f),C)
@@ -96,6 +132,6 @@ msgs=[{'id':1,'method':'initialize','params':{'protocolVersion':'2025-06-18'}},{
  {'id':5,'method':'tools/call','params':{'name':'editar','arguments':{'archivo':'nada.mp4','texto':'x'}}},{'id':6,'method':'otro'}]
 r=subprocess.run([sys.executable,C+'/redes.py','mcp'],input='\n'.join(json.dumps({'jsonrpc':'2.0',**m}) for m in msgs),capture_output=True,text=True,encoding='utf-8')
 R={x['id']:x for x in map(json.loads,r.stdout.splitlines())}; assert len(R)==6,r.stderr
-assert len(R[2]['result']['tools'])==8 and 'nuevo ñ' in R[3]['result']['content'][0]['text'] and not R[4]['result']['isError'] and R[5]['result']['isError'] and 'error' in R[6]
+assert len(R[2]['result']['tools'])==11 and 'nuevo ñ' in R[3]['result']['content'][0]['text'] and not R[4]['result']['isError'] and R[5]['result']['isError'] and 'error' in R[6]
 assert len(p.leer(C+'/cola.json',[]))==2 and p.leer(C+'/retirados.json',[])[0]['file']=='n.mp4'; print('OK MCP: lista, edita, retira y avisa errores')
 shutil.rmtree(T); print('TODO BIEN')

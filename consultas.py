@@ -1,0 +1,127 @@
+# -*- coding: utf-8 -*-
+"""Lee estadísticas y comentarios, o responde un comentario. Corre en GitHub, donde están los tokens.
+
+Los registros de GitHub son públicos: aquí nunca se imprime contenido. El resultado va a salida.json,
+que el flujo cifra con llave_publica.pem; solo la PC que tiene la llave privada puede abrirlo.
+Variables: META_TOKEN, FB_PAGE_ID, IG_USER_ID, QUE, y para responder RED, COMENTARIO, TEXTO.
+"""
+import json
+import os
+import re
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+import publicar as motor
+
+CUANTOS = 40
+
+
+def titulo(texto):
+    return (texto or '').strip().split('\n')[0][:90]
+
+
+def valores(respuesta):
+    """{'views': 10, ...} a partir de la respuesta de insights de Meta."""
+    r = {}
+    for m in respuesta.get('data', []):
+        v = m.get('values', [{}])[0].get('value', m.get('total_value', {}).get('value'))
+        if isinstance(v, (int, float)):
+            r[m['name']] = v
+    return r
+
+
+def con_detalle(lista, detalle):
+    """Agrega las métricas de cada publicación; si una falla, lo anota y sigue con las demás."""
+    def uno(p):
+        try:
+            p['metricas'] = detalle(p)
+        except (motor.ErrorMeta, OSError) as err:
+            p['aviso'] = str(err)[:300]
+        return p
+    with ThreadPoolExecutor(6) as x:
+        return list(x.map(uno, lista))
+
+
+def estadisticas(token, pagina, cuenta):
+    def ig():
+        d = motor.graph(f'{cuenta}/media', token, limit=CUANTOS,
+                        fields='id,caption,timestamp,permalink,like_count,comments_count')['data']
+        lista = [{'titulo': titulo(p.get('caption')), 'fecha': p['timestamp'][:10], 'enlace': p.get('permalink'),
+                  'me_gusta': p.get('like_count'), 'comentarios': p.get('comments_count'), 'id': p['id']} for p in d]
+        return con_detalle(lista, lambda p: valores(motor.graph(
+            f"{p['id']}/insights", token, metric='views,reach,saved,shares')))
+
+    def fb():
+        d = motor.graph(f'{pagina}/video_reels', token, limit=CUANTOS,
+                        fields='id,description,created_time,permalink_url,views')['data']
+        lista = [{'titulo': titulo(p.get('description')), 'fecha': p['created_time'][:10],
+                  'enlace': 'https://www.facebook.com' + p.get('permalink_url', ''), 'vistas': p.get('views'),
+                  'id': p['id']} for p in d]
+        return con_detalle(lista, lambda p: valores(motor.graph(f"{p['id']}/video_insights", token)))
+    return {'instagram': ig, 'facebook': fb}
+
+
+def comentarios(token, pagina, cuenta):
+    def ig():
+        d = motor.graph(f'{cuenta}/media', token, limit=CUANTOS, fields=(
+            'caption,permalink,comments.limit(50){id,text,username,timestamp,replies{username,text}}'))['data']
+        yo = motor.graph(cuenta, token, fields='username')['username']
+        return [{'publicacion': titulo(p.get('caption')), 'enlace': p.get('permalink'), 'id': c['id'],
+                 'de': c.get('username'), 'texto': c.get('text'), 'fecha': c.get('timestamp'),
+                 'respondido': any(r.get('username') == yo for r in c.get('replies', {}).get('data', []))}
+                for p in d for c in p.get('comments', {}).get('data', []) if c.get('username') != yo]
+
+    def fb():
+        campos = ('comments.limit(50){id,message,from,created_time,permalink_url,comments{from,message}}')
+        d = motor.graph(f'{pagina}/video_reels', token, limit=CUANTOS, fields=f'description,{campos}')['data']
+        d += motor.graph(f'{pagina}/published_posts', token, limit=CUANTOS, fields=f'message,{campos}')['data']
+        vistos = {}
+        for p in d:
+            for c in p.get('comments', {}).get('data', []):
+                autor = c.get('from') or {}
+                if autor.get('id') == pagina:
+                    continue
+                # el mismo comentario puede venir por el reel y por la publicación
+                vistos[c['id'].split('_')[-1]] = {
+                    'publicacion': titulo(p.get('description') or p.get('message')),
+                    'enlace': c.get('permalink_url'), 'id': c['id'], 'de': autor.get('name'),
+                    'texto': c.get('message'), 'fecha': c.get('created_time'),
+                    'respondido': any((r.get('from') or {}).get('id') == pagina
+                                      for r in c.get('comments', {}).get('data', []))}
+        return list(vistos.values())
+    return {'instagram': ig, 'facebook': fb}
+
+
+def responder(token, red, comentario, texto):
+    if red not in ('facebook', 'instagram') or not re.fullmatch(r'[0-9_]+', comentario) or not texto.strip():
+        raise motor.ErrorMeta('Datos no válidos para responder.')
+    ruta = f"{comentario}/{'replies' if red == 'instagram' else 'comments'}"
+    return {'respondido': comentario, 'id': motor.graph(ruta, token, {'message': texto})['id']}
+
+
+def main():
+    e = os.environ
+    pagina, cuenta, que = e['FB_PAGE_ID'].strip(), e['IG_USER_ID'].strip(), e['QUE']
+    sal = {}
+    try:
+        token = motor.graph(pagina, e['META_TOKEN'].strip(), fields='access_token')['access_token']
+        if que == 'responder':
+            sal = responder(token, e['RED'], e['COMENTARIO'], e['TEXTO'])
+        else:
+            for red, leer in {'estadisticas': estadisticas, 'comentarios': comentarios}[que](
+                    token, pagina, cuenta).items():
+                try:
+                    sal[red] = leer()
+                except (motor.ErrorMeta, OSError, KeyError) as err:  # una red que falla no oculta la otra
+                    sal[red] = []
+                    sal[f'error_{red}'] = str(err)[:500]
+    except (motor.ErrorMeta, OSError, KeyError) as err:
+        sal = {'error': str(err)[:500]}
+    with open('salida.json', 'w', encoding='utf-8') as f:
+        json.dump(sal, f, ensure_ascii=False)
+    print('Consulta terminada.')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
