@@ -132,14 +132,15 @@ assert 'error' in consulta('responder',red='instagram',comentario='1/../x',texto
 os.chdir(AQUI); print('OK consultas: privadas, cifradas, y responde solo lo pedido')
 
 # campañas: siempre apagadas, con tope, y sin duplicar al repetir
-hechas={}
+hechas={}; cambios=[]; version=['x']
 def g3(ruta,token,datos=None,**k):
     if ruta=='PG': return {'access_token':'PT'}
-    if datos is None: return {'data':[{'id':i,'name':d['name']} for i,(r,d) in hechas.items() if r==ruta.split('/')[-1]]}
+    if datos is None: return {'data':[{'id':i,'name':d['name'],'creative':{'name':json.loads(d.get('creative','{}')).get('name',version[0])}} for i,(r,d) in hechas.items() if r==ruta.split('/')[-1]]}
+    if ruta in hechas: cambios.append(ruta); return {'success':True}
     if ruta.endswith('adimages'): return {'images':{'b':{'hash':'H'}}}
     i=str(len(hechas)); hechas[i]=(ruta.split('/')[-1],datos); return {'id':i}
 p.graph=g3; os.chdir(T); r1=consulta('crear_campanas')['campanas']; n=len(hechas); r2=consulta('crear_campanas')['campanas']; os.chdir(AQUI)
-assert r1==r2 and n==len(hechas)==13 and len(r1)==4
+assert r1==r2 and n==len(hechas)==13 and len(r1)==4 and not cambios
 C=[d for r,d in hechas.values() if r=='campaigns']; S=[d for r,d in hechas.values() if r=='adsets']
 assert all(d['status']=='PAUSED' for d in C) and [d['lifetime_budget'] for d in S]==['30000']*4 and all('daily_budget' not in d for d in S)
 assert all(S[i]['end_time']<S[i+1]['start_time'] for i in range(3)); print('OK campañas: apagadas, tope de $300 y sin duplicar')

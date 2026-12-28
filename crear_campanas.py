@@ -4,35 +4,22 @@
 No enciende ni gasta: encenderlas es un paso aparte, en el Administrador de anuncios.
 Se puede repetir: lo que ya existe con el mismo nombre no se vuelve a crear.
 """
-import base64
 import json
 import os
 
 import publicar as motor
 
 CARPETA = os.path.join(motor.AQUI, 'anuncios')
+IMAGENES = 'https://raw.githubusercontent.com/ArturoCruzArm/foro7-shorts/main/anuncios/'  # Meta las baja de ahí: menos solicitudes
 
 
-def buscar(ruta, token, nombre, **k):
-    for x in motor.graph(ruta, token, fields='id,name', limit=100, **k)['data']:
-        if x['name'] == nombre:
-            return x['id']
-    return None
+def hechos(ruta, token, campos='id,name'):
+    return {x['name']: x for x in motor.graph(ruta, token, fields=campos, limit=100)['data']}
 
 
-def crear(ruta, token, donde, nombre, **datos):
-    """`donde` es el objeto que se consulta para no duplicar."""
-    previo = buscar(f'{donde}/{ruta.split("/")[-1]}', token, nombre)
-    if previo:
-        return previo
+def crear(ruta, token, nombre, **datos):
     return motor.graph(ruta, token, {'name': nombre, **{
         k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for k, v in datos.items()}})['id']
-
-
-def imagen(cuenta, token, archivo):
-    with open(os.path.join(CARPETA, archivo), 'rb') as f:
-        r = motor.graph(f'{cuenta}/adimages', token, {'bytes': base64.b64encode(f.read()).decode()})
-    return next(iter(r['images'].values()))['hash']
 
 
 def segmento(c):
@@ -46,42 +33,51 @@ def segmento(c):
     return t
 
 
+def creativo(plan, s, pagina, instagram):
+    a = plan['carruseles'][s]
+    boton = {'type': 'WHATSAPP_MESSAGE', 'value': {'app_destination': 'WHATSAPP'}}
+    enlace = 'https://api.whatsapp.com/send'
+    return {'name': f"carrusel {s} {plan['version']}", 'object_story_spec': {
+        'page_id': pagina, 'instagram_user_id': instagram, 'link_data': {
+            'message': a['texto'], 'link': enlace, 'call_to_action': boton,
+            'multi_share_end_card': False, 'multi_share_optimized': False,  # portada siempre primero
+            'child_attachments': [{'link': enlace, 'picture': f"{IMAGENES}{t['imagen']}?{plan['version']}",
+                                   'name': t['titulo'], 'description': t['detalle'], 'call_to_action': boton}
+                                  for t in a['tarjetas']]}}}
+
+
 def main(token, pagina, instagram):
     with open(os.path.join(CARPETA, 'plan.json'), encoding='utf-8') as f:
         plan = json.load(f)
-    cuenta, sal, hashes = plan['cuenta'], [], {}
+    cuenta, sal = plan['cuenta'], []
+    camps = hechos(f'{cuenta}/campaigns', token)  # una sola consulta de cada cosa: Meta limita las solicitudes
+    conjs = hechos(f'{cuenta}/adsets', token)
+    ads = hechos(f'{cuenta}/ads', token, 'id,name,creative{name}')
     for c in plan['campanas']:
-        paso = 'campaña'
+        paso, n = 'campaña', c['nombre']
         try:
-            camp = crear(f'{cuenta}/campaigns', token, cuenta, c['nombre'], objective='OUTCOME_ENGAGEMENT',
-                         status='PAUSED', special_ad_categories=[], is_adset_budget_sharing_enabled='false')
+            camp = camps[n]['id'] if n in camps else crear(
+                f'{cuenta}/campaigns', token, n, objective='OUTCOME_ENGAGEMENT', status='PAUSED',
+                special_ad_categories=[], is_adset_budget_sharing_enabled='false')
             paso = 'conjunto'
-            conj = crear(f'{cuenta}/adsets', token, camp, c['nombre'], campaign_id=camp, status='ACTIVE',
-                         lifetime_budget=str(plan['tope_por_campana_mxn'] * 100), billing_event='IMPRESSIONS',
-                         optimization_goal='CONVERSATIONS', destination_type='WHATSAPP',
-                         bid_strategy='LOWEST_COST_WITHOUT_CAP', promoted_object={'page_id': pagina},
-                         start_time=c['inicio'] + 'T00:00:00-0600', end_time=c['fin'] + 'T23:59:00-0600',
-                         targeting=segmento(c))
+            conj = conjs[n]['id'] if n in conjs else crear(
+                f'{cuenta}/adsets', token, n, campaign_id=camp, status='ACTIVE',
+                lifetime_budget=str(plan['tope_por_campana_mxn'] * 100), billing_event='IMPRESSIONS',
+                optimization_goal='CONVERSATIONS', destination_type='WHATSAPP',
+                bid_strategy='LOWEST_COST_WITHOUT_CAP', promoted_object={'page_id': pagina},
+                start_time=c['inicio'] + 'T00:00:00-0600', end_time=c['fin'] + 'T23:59:00-0600',
+                targeting=segmento(c))
             anuncios = []
             for s in c['carruseles']:
-                paso = f'anuncio {s}'
-                a = plan['carruseles'][s]
-                for t in a['tarjetas']:
-                    if t['imagen'] not in hashes:
-                        hashes[t['imagen']] = imagen(cuenta, token, t['imagen'])
-                boton = {'type': 'WHATSAPP_MESSAGE', 'value': {'app_destination': 'WHATSAPP'}}
-                enlace = 'https://api.whatsapp.com/send'
-                historia = {'page_id': pagina, 'instagram_user_id': instagram, 'link_data': {
-                    'message': a['texto'], 'link': enlace, 'call_to_action': boton,
-                    'multi_share_end_card': False, 'multi_share_optimized': False,  # portada siempre primero
-                    'child_attachments': [{'link': enlace, 'image_hash': hashes[t['imagen']], 'name': t['titulo'],
-                                           'description': t['detalle'], 'call_to_action': boton} for t in a['tarjetas']]}}
-                nombre = f"{c['nombre']} · carrusel {s}"
-                anuncios.append(buscar(f'{conj}/ads', token, nombre) or crear(
-                    f'{cuenta}/ads', token, conj, nombre, adset_id=conj, status='ACTIVE',
-                    creative={'object_story_spec': historia}))
-            sal.append({'nombre': c['nombre'], 'campana': camp, 'conjunto': conj, 'anuncios': anuncios})
+                paso, na, cr = f'anuncio {s}', f'{n} · carrusel {s}', creativo(plan, s, pagina, instagram)
+                if na not in ads:
+                    anuncios.append(crear(f'{cuenta}/ads', token, na, adset_id=conj, status='ACTIVE', creative=cr))
+                    continue
+                if not ads[na].get('creative', {}).get('name', '').startswith(cr['name']):  # imágenes nuevas
+                    motor.graph(ads[na]['id'], token, {'creative': json.dumps(cr, ensure_ascii=False)})
+                anuncios.append(ads[na]['id'])
+            sal.append({'nombre': n, 'campana': camp, 'conjunto': conj, 'anuncios': anuncios})
         except (motor.ErrorMeta, OSError, KeyError) as err:
-            sal.append({'nombre': c['nombre'], 'fallo_en': paso, 'error': str(err)})
+            sal.append({'nombre': n, 'fallo_en': paso, 'error': str(err)})
             break  # el mismo error saldría en las demás
     return sal
