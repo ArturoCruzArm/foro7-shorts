@@ -1,5 +1,5 @@
 {
- "version": "v2",
+ "version": "v3",
  "cuenta": "act_1747328315428209",
  "tope_por_campana_mxn": 300,
  "carruseles": {
@@ -67,7 +67,7 @@
  "campanas": [
   {
    "nombre": "2027-1 XV Norte · 1 al 15 ene",
-   "inicio": "2027-01-01",
+   "inicio": "2026-12-27",
    "fin": "2027-01-15",
    "carruseles": [
     "xv"
