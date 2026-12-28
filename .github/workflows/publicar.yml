@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main # el avance más reciente, aunque este turno haya esperado a otro
       - name: Publicar
         env:
           META_TOKEN: ${{ secrets.META_TOKEN }}
