@@ -11,6 +11,7 @@ import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
+import crear_campanas
 import publicar as motor
 
 CUANTOS = 40
@@ -175,6 +176,8 @@ def main():
         token = motor.graph(pagina, usuario, fields='access_token')['access_token']
         if que == 'responder':
             sal = responder(token, e['RED'], e['COMENTARIO'], e['TEXTO'])
+        elif que == 'crear_campanas':  # siempre apagadas
+            sal = {'campanas': crear_campanas.main(usuario, pagina, cuenta)}
         else:
             for red, leer in {'estadisticas': estadisticas, 'comentarios': comentarios, 'campanas': campanas}[que](
                     token, pagina, cuenta, usuario).items():

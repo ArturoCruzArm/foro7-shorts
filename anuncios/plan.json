@@ -1,0 +1,211 @@
+{
+ "cuenta": "act_1747328315428209",
+ "tope_por_campana_mxn": 300,
+ "carruseles": {
+  "xv": {
+   "texto": "👑 Foto y video para tus XV años en León. Paquetes desde $6,500 con sesión, misa y fiesta.\n\n✅ Apartas tu fecha con lo que gustes\n✅ Fotos digitales al día siguiente\n\n📲 Mándanos WhatsApp y te decimos si tu fecha está libre.",
+   "tarjetas": [
+    {
+     "imagen": "xv-1-portada.jpg",
+     "titulo": "XV años en León",
+     "detalle": "Paquetes desde $6,500"
+    },
+    {
+     "imagen": "xv-2-estandar.jpg",
+     "titulo": "Estándar $6,500",
+     "detalle": "Lo esencial, con fotos impresas"
+    },
+    {
+     "imagen": "xv-3-super.jpg",
+     "titulo": "Super Paquete $8,500",
+     "detalle": "Más horas y el doble de fotos"
+    },
+    {
+     "imagen": "xv-4-premium.jpg",
+     "titulo": "Premium $9,990",
+     "detalle": "Todo en 4K, con dron"
+    },
+    {
+     "imagen": "xv-5-diamante.jpg",
+     "titulo": "Diamante $12,800",
+     "detalle": "Sin límite de horas"
+    }
+   ]
+  },
+  "bodas": {
+   "texto": "💍 Foto y video para tu boda en León. Paquetes desde $6,500 con sesión, ceremonia y fiesta.\n\n✅ Apartas tu fecha con lo que gustes\n✅ Fotos digitales al día siguiente\n\n📲 Mándanos WhatsApp y te decimos si tu fecha está libre.",
+   "tarjetas": [
+    {
+     "imagen": "bodas-1-portada.jpg",
+     "titulo": "Bodas en León",
+     "detalle": "Paquetes desde $6,500"
+    },
+    {
+     "imagen": "bodas-2-estandar.jpg",
+     "titulo": "Estándar $6,500",
+     "detalle": "Lo esencial, con fotos impresas"
+    },
+    {
+     "imagen": "bodas-3-super.jpg",
+     "titulo": "Super Paquete $8,500",
+     "detalle": "Más horas y el doble de fotos"
+    },
+    {
+     "imagen": "bodas-4-premium.jpg",
+     "titulo": "Premium $9,990",
+     "detalle": "Todo en 4K, con dron"
+    },
+    {
+     "imagen": "bodas-5-diamante.jpg",
+     "titulo": "Diamante $12,800",
+     "detalle": "Sin límite de horas"
+    }
+   ]
+  }
+ },
+ "campanas": [
+  {
+   "nombre": "2027-1 XV Norte · 1 al 15 ene",
+   "inicio": "2027-01-01",
+   "fin": "2027-01-15",
+   "carruseles": [
+    "xv"
+   ],
+   "edad": [
+    35,
+    54
+   ],
+   "solo_mujeres": true,
+   "zonas": [
+    [
+     "Ibarrilla",
+     21.1856,
+     -101.6508,
+     3
+    ],
+    [
+     "Villa Insurgentes y Valle del Sol",
+     21.153,
+     -101.667,
+     3
+    ],
+    [
+     "San Felipe de Jesús",
+     21.1319,
+     -101.6501,
+     2
+    ]
+   ]
+  },
+  {
+   "nombre": "2027-2 Bodas Piletas y Centro · 16 al 30 ene",
+   "inicio": "2027-01-16",
+   "fin": "2027-01-30",
+   "carruseles": [
+    "bodas"
+   ],
+   "edad": [
+    23,
+    38
+   ],
+   "zonas": [
+    [
+     "Piletas",
+     21.1404,
+     -101.7179,
+     3
+    ],
+    [
+     "Centro, Expiatorio y Andrade",
+     21.118,
+     -101.675,
+     2
+    ]
+   ]
+  },
+  {
+   "nombre": "2027-3 XV Sur y Oriente · 31 ene al 14 feb",
+   "inicio": "2027-01-31",
+   "fin": "2027-02-14",
+   "carruseles": [
+    "xv"
+   ],
+   "edad": [
+    35,
+    54
+   ],
+   "solo_mujeres": true,
+   "zonas": [
+    [
+     "Santa Clara y Plan de Ayala",
+     21.09,
+     -101.695,
+     3
+    ],
+    [
+     "Las Haciendas y La Roncha",
+     21.074,
+     -101.605,
+     3
+    ]
+   ]
+  },
+  {
+   "nombre": "2027-4 Todas las zonas · 15 feb al 1 mar",
+   "inicio": "2027-02-15",
+   "fin": "2027-03-01",
+   "carruseles": [
+    "xv",
+    "bodas"
+   ],
+   "edad": [
+    23,
+    54
+   ],
+   "zonas": [
+    [
+     "Ibarrilla",
+     21.1856,
+     -101.6508,
+     3
+    ],
+    [
+     "Villa Insurgentes y Valle del Sol",
+     21.153,
+     -101.667,
+     3
+    ],
+    [
+     "San Felipe de Jesús",
+     21.1319,
+     -101.6501,
+     2
+    ],
+    [
+     "Piletas",
+     21.1404,
+     -101.7179,
+     3
+    ],
+    [
+     "Centro, Expiatorio y Andrade",
+     21.118,
+     -101.675,
+     2
+    ],
+    [
+     "Santa Clara y Plan de Ayala",
+     21.09,
+     -101.695,
+     3
+    ],
+    [
+     "Las Haciendas y La Roncha",
+     21.074,
+     -101.605,
+     3
+    ]
+   ]
+  }
+ ]
+}
