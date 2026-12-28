@@ -201,6 +201,24 @@ def pendiente(cola, hechos, errores, red, ahora):
     return None
 
 
+def diagnostico(usuario, token, pagina):
+    """Permisos de la clave y datos que le faltan a la página. Solo nombres: los registros son públicos."""
+    try:
+        p = graph('me/permissions', usuario)['data']
+        print('Permisos de la clave: ' + ', '.join(sorted(x['permission'] for x in p if x['status'] == 'granted')))
+    except (ErrorMeta, KeyError) as err:
+        print(f'Permisos de la clave: no se pudieron leer ({err})')
+    for c in ('about', 'description', 'category', 'phone', 'website', 'emails', 'single_line_address', 'hours',
+              'username', 'cover', 'picture', 'whatsapp_number', 'instagram_business_account', 'is_published',
+              'verification_status', 'rating_count'):
+        try:
+            v = graph(pagina, token, fields=c).get(c)
+            visible = c in ('is_published', 'verification_status', 'rating_count', 'category')
+            print(f'Página · {c}: ' + (str(v) if visible else 'sí' if v else 'FALTA'))
+        except ErrorMeta as err:
+            print(f'Página · {c}: no se pudo leer ({str(err)[:120]})')
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8')
     args = sys.argv[1:]
@@ -220,11 +238,13 @@ def main():
     clave = os.environ.get('ZERNIO_API_KEY', '').strip()
     cuentas = {'facebook': os.environ['FB_PAGE_ID'].strip(), 'instagram': os.environ['IG_USER_ID'].strip()}
     pag = graph(cuentas['facebook'], token, fields='name,access_token')
+    usuario = token
     token = pag.get('access_token') or token  # token de la página, derivado del de usuario
     claves = {'facebook': token, 'instagram': token, 'tiktok': clave}
     if '--probar' in args:
         ig = graph(cuentas['instagram'], token, fields='username')
         print(f"Token correcto. Página: {pag['name']} | Instagram: {ig['username']}")
+        diagnostico(usuario, token, cuentas['facebook'])
         print('TikTok: ' + (cuenta_tiktok(clave).get('username') or 'sin nombre' if clave else 'falta ZERNIO_API_KEY'))
         return 0
 
