@@ -168,9 +168,10 @@ def responder(token, red, comentario, texto):
     return {'respondido': comentario, 'id': motor.graph(ruta, token, {'message': texto})['id']}
 
 
-def empezar_ya(token, conjunto):
-    """Adelanta a este momento el inicio de un conjunto de anuncios que aún no empieza. No toca tope, fin ni segmento."""
-    if not re.fullmatch(r'[0-9]+', conjunto):
+def empezar_ya(token, conjunto, tope=''):
+    """Adelanta a este momento el inicio de un conjunto de anuncios que aún no empieza. No toca fin ni segmento;
+    el tope de por vida solo cambia si se da uno (en pesos, máximo 400)."""
+    if not re.fullmatch(r'[0-9]+', conjunto) or tope and not (tope.isdigit() and 300 <= int(tope) <= 400):
         raise motor.ErrorMeta('Conjunto no válido.')
     campos = 'name,effective_status,start_time,end_time,lifetime_budget'
     antes = motor.graph(conjunto, token, fields=campos)
@@ -178,7 +179,7 @@ def empezar_ya(token, conjunto):
     if dt.datetime.strptime(antes['start_time'], '%Y-%m-%dT%H:%M:%S%z') <= ahora:
         raise motor.ErrorMeta('Ese conjunto ya empezó.')
     inicio = (ahora + dt.timedelta(minutes=3)).strftime('%Y-%m-%dT%H:%M:%S+0000')
-    motor.graph(conjunto, token, {'start_time': inicio})
+    motor.graph(conjunto, token, {'start_time': inicio, **({'lifetime_budget': str(int(tope) * 100)} if tope else {})})
     return {'antes': antes, 'despues': motor.graph(conjunto, token, fields=campos)}
 
 
@@ -192,7 +193,7 @@ def main():
         if que == 'responder':
             sal = responder(token, e['RED'], e['COMENTARIO'], e['TEXTO'])
         elif que == 'empezar_ya':
-            sal = empezar_ya(usuario, e['COMENTARIO'])
+            sal = empezar_ya(usuario, e['COMENTARIO'], e['TEXTO'].strip())
         elif que == 'crear_campanas':  # siempre apagadas
             sal = {'campanas': crear_campanas.main(usuario, pagina, cuenta)}
         else:
