@@ -1,0 +1,11 @@
+import assert from "node:assert";
+import { avisar } from "./reloj.js";
+const falso = (...codigos) => { const f = async (u, o) => { f.n++; f.o = o; const c = codigos.shift(); return { ok: c < 300, status: c }; }; f.n = 0; return f; };
+const env = { GITHUB_TOKEN: "x" };
+let f = falso(204); await avisar(env, f, 0); assert.equal(f.n, 1);
+assert.deepEqual(JSON.parse(f.o.body), { ref: "main", inputs: { modo: "turno" } });
+f = falso(502, 204); await avisar(env, f, 0); assert.equal(f.n, 2);
+f = falso(401); await assert.rejects(avisar(env, f, 0), /401/); assert.equal(f.n, 1);
+f = falso(500, 500, 500); await assert.rejects(avisar(env, f, 0), /500/); assert.equal(f.n, 3);
+await assert.rejects(avisar({}, falso(), 0), /Falta/);
+console.log("TODO BIEN");

@@ -1,0 +1,12 @@
+{
+  // Se instala con: npx wrangler deploy
+  "name": "reloj-shorts",
+  "main": "reloj.js",
+  "compatibility_date": "2026-12-01",
+  // Sin direccion publica: nadie puede activarlo desde internet
+  "workers_dev": false,
+  "preview_urls": false,
+  // Cada media hora, tres minutos despues de la hora de los shorts
+  "triggers": { "crons": ["10,40 * * * *"] },
+  "observability": { "enabled": true }
+}

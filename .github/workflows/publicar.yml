@@ -10,7 +10,7 @@ on:
       modo:
         description: Qué hacer
         type: choice
-        options: [simular, probar, publicar]
+        options: [simular, probar, publicar, turno] # turno: lo usa el reloj de Cloudflare y respeta ACTIVO
         default: simular
 
 permissions:
@@ -34,7 +34,7 @@ jobs:
           ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
           FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
           IG_USER_ID: ${{ vars.IG_USER_ID }}
-          MODO: ${{ inputs.modo || (vars.ACTIVO == 'si' && 'publicar' || 'simular') }}
+          MODO: ${{ inputs.modo != 'turno' && inputs.modo || (vars.ACTIVO == 'si' && 'publicar' || 'simular') }}
         run: |
           case "$MODO" in
             publicar) python3 publicar.py --publicar ;;
