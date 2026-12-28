@@ -89,6 +89,20 @@ def ya_salio(ruta, campo, cuando, token, texto):
     return None
 
 
+def esperar_facebook(video, token):
+    # Desde aquí Meta ya aceptó publicarlo: solo un error explícito cuenta como fallo.
+    for _ in range(20):
+        time.sleep(ESPERA)
+        try:
+            est = graph(video, token, fields='status').get('status', {})
+        except (ErrorMeta, OSError):
+            continue
+        if est.get('video_status') in ('error', 'expired', 'upload_failed'):
+            raise ErrorMeta(f'Facebook no pudo procesarlo: {est}')
+        if est.get('publishing_phase', {}).get('publish_status') == 'published':
+            break
+
+
 def facebook(item, archivo, token, pagina):
     previo = ya_salio(f'{pagina}/video_reels', 'description', 'updated_time', token, item['text'])
     if previo:
@@ -104,18 +118,20 @@ def facebook(item, archivo, token, pagina):
     if item.get('ia'):
         datos['is_ai_generated'] = 'true'
     graph(f'{pagina}/video_reels', token, datos)
-    # Desde aquí Meta ya aceptó publicarlo: solo un error explícito cuenta como fallo.
-    for _ in range(20):
-        time.sleep(ESPERA)
-        try:
-            est = graph(ini['video_id'], token, fields='status').get('status', {})
-        except (ErrorMeta, OSError):
-            continue
-        if est.get('video_status') in ('error', 'expired', 'upload_failed'):
-            raise ErrorMeta(f'Facebook no pudo procesarlo: {est}')
-        if est.get('publishing_phase', {}).get('publish_status') == 'published':
-            break
+    esperar_facebook(ini['video_id'], token)
     return ini['video_id']
+
+
+def subir_a_instagram(cont, archivo, token, cuenta):
+    subir(cont['uri'], token, archivo)
+    for _ in range(40):
+        time.sleep(ESPERA)
+        est = graph(cont['id'], token, fields='status_code,status')
+        if est['status_code'] == 'FINISHED':
+            return graph(f'{cuenta}/media_publish', token, {'creation_id': cont['id']})['id']
+        if est['status_code'] in ('ERROR', 'EXPIRED'):
+            raise ErrorMeta(f'Instagram no pudo procesarlo: {est}')
+    raise ErrorMeta('Instagram tardó más de 10 minutos en procesar el video.')
 
 
 def instagram(item, archivo, token, cuenta):
@@ -126,15 +142,25 @@ def instagram(item, archivo, token, cuenta):
     if item.get('ia'):
         datos['is_ai_generated'] = 'true'
     cont = graph(f'{cuenta}/media', token, datos)
-    subir(cont['uri'], token, archivo)
-    for _ in range(40):
-        time.sleep(ESPERA)
-        est = graph(cont['id'], token, fields='status_code,status')
-        if est['status_code'] == 'FINISHED':
-            return graph(f'{cuenta}/media_publish', token, {'creation_id': cont['id']})['id']
-        if est['status_code'] in ('ERROR', 'EXPIRED'):
-            raise ErrorMeta(f'Instagram no pudo procesarlo: {est}')
-    raise ErrorMeta('Instagram tardó más de 10 minutos en procesar el video.')
+    return subir_a_instagram(cont, archivo, token, cuenta)
+
+
+def historia_facebook(item, archivo, token, pagina):
+    ini = graph(f'{pagina}/video_stories', token, {'upload_phase': 'start'})
+    subir(ini['upload_url'], token, archivo)
+    datos = {'upload_phase': 'finish', 'video_id': ini['video_id']}
+    if item.get('ia'):
+        datos['is_ai_generated'] = 'true'
+    pid = graph(f'{pagina}/video_stories', token, datos).get('post_id') or ini['video_id']
+    esperar_facebook(ini['video_id'], token)
+    return pid
+
+
+def historia_instagram(item, archivo, token, cuenta):
+    datos = {'media_type': 'STORIES', 'upload_type': 'resumable'}  # las historias no llevan texto
+    if item.get('ia'):
+        datos['is_ai_generated'] = 'true'
+    return subir_a_instagram(graph(f'{cuenta}/media', token, datos), archivo, token, cuenta)
 
 
 def zernio(ruta, clave, datos=None, idem=None):
@@ -183,7 +209,14 @@ def tiktok(item, archivo, clave, cuenta):
     return post['id']
 
 
-REDES = {'facebook': facebook, 'instagram': instagram, 'tiktok': tiktok}
+REDES = {'facebook': facebook, 'instagram': instagram, 'tiktok': tiktok,
+         'historia_facebook': historia_facebook, 'historia_instagram': historia_instagram}
+
+
+def redes_de(item):
+    """Redes donde va este video. Meta solo acepta historias de 3 a 60 segundos."""
+    corto = 3 <= item.get('segundos', 0) <= 60
+    return [r for r in item.get('redes', REDES) if corto or not r.startswith('historia_')]
 
 
 def para_red(item, red):
@@ -195,7 +228,7 @@ def pendiente(cola, hechos, errores, red, ahora):
     """El short más antiguo cuya hora ya llegó y que aún toca publicar en esa red."""
     for e in sorted(cola, key=lambda e: e['date']):
         fecha = dt.datetime.fromisoformat(e['date']).replace(tzinfo=MX)
-        if (fecha <= ahora and red in e.get('redes', REDES) and red not in hechos.get(e['file'], {})
+        if (fecha <= ahora and red in redes_de(e) and red not in hechos.get(e['file'], {})
                 and errores.get(e['file'], {}).get(red, {}).get('intentos', 0) < MAX_INTENTOS):
             return para_red(e, red)
     return None
@@ -237,10 +270,11 @@ def main():
     token = os.environ['META_TOKEN'].strip()
     clave = os.environ.get('ZERNIO_API_KEY', '').strip()
     cuentas = {'facebook': os.environ['FB_PAGE_ID'].strip(), 'instagram': os.environ['IG_USER_ID'].strip()}
+    cuentas.update(historia_facebook=cuentas['facebook'], historia_instagram=cuentas['instagram'])
     pag = graph(cuentas['facebook'], token, fields='name,access_token')
     usuario = token
     token = pag.get('access_token') or token  # token de la página, derivado del de usuario
-    claves = {'facebook': token, 'instagram': token, 'tiktok': clave}
+    claves = {red: token for red in REDES} | {'tiktok': clave}
     if '--probar' in args:
         ig = graph(cuentas['instagram'], token, fields='username')
         print(f"Token correcto. Página: {pag['name']} | Instagram: {ig['username']}")

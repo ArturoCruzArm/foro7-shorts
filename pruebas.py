@@ -47,6 +47,13 @@ assert any((c[1] or {}).get('caption')=='solo IG' for c in calls); h=H()
 assert 'malo.mp4' not in h and set(h['bueno.mp4'])=={'facebook','instagram'}; print('OK salta tras 3 fallos, redes y texto por red')
 assert 'SECRETO' not in open(p.ERRORES,encoding='utf-8').read()
 
+# historias: cortas sí, largas no
+os.remove(p.HECHOS); p.guardar(p.ERRORES,{}); p.guardar(p.COLA,[item('corto',-2,segundos=30),item('medio',-1,segundos=75)])
+assert run('--publicar')==0; fb=[c for c in calls if c[0]=='PG/video_stories']; assert [c[1]['upload_phase'] for c in fb]==['start','finish']
+assert any((c[1] or {}).get('media_type')=='STORIES' for c in calls)
+run('--publicar'); run('--publicar'); h=H(); assert set(h['corto.mp4'])=={'facebook','instagram','historia_facebook','historia_instagram'} and set(h['medio.mp4'])=={'facebook','instagram'}
+print('OK historias: salen con los de hasta 60 s y no se repiten')
+
 # TikTok por Zernio
 os.remove(p.HECHOS); p.guardar(p.ERRORES,{}); os.environ['ZERNIO_API_KEY']='SKZ'
 class Resp:

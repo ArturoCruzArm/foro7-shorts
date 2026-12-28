@@ -41,7 +41,7 @@ def datos():
 
 
 def faltan(e, hechos):
-    return [r for r in e.get('redes', REDES) if r not in hechos.get(e['file'], {})]
+    return [r for r in motor.redes_de(e) if r not in hechos.get(e['file'], {})]
 
 
 def buscar(cola, archivo):
@@ -71,7 +71,7 @@ def revisar(e):
         p.append(f"redes no válidas: {', '.join(sorted(malas)) or 'ninguna'} (hay {', '.join(REDES)})")
     for r in set(redes) & set(REDES):
         t = motor.para_red(e, r)['text']
-        if len(t) > MAX_TEXTO[r]:
+        if len(t) > MAX_TEXTO.get(r, len(t)):  # las historias no llevan texto
             p.append(f'{r}: el texto tiene {len(t)} caracteres y el máximo es {MAX_TEXTO[r]}')
         if r == 'instagram' and len(re.findall(r'#\w', t)) > 30:
             p.append('instagram: más de 30 hashtags')
